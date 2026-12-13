@@ -139,6 +139,6 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 
 ## 6. 许可
 
-[MIT](LICENSE)
+[Apache License 2.0](LICENSE)
 
 第三方依赖与插件清单各自遵循其原始许可，见 `plugins/` 内各目录的说明。
