@@ -1,0 +1,91 @@
+{
+  "id": "dsh-r2-reverse",
+  "name": "radare2 逆向",
+  "version": "0.9.4",
+  "apiVersion": "v3",
+  "description": "二进制信息、函数列表、反汇编、字符串与交叉引用；把 r2 的分析能力接进对话，适合排查可疑样本与协议解析。",
+  "tools": [
+    {
+      "name": "binary_info",
+      "description": "读取架构、位数、入口点、导入表",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "list_functions",
+      "description": "列出识别到的函数",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "disassemble",
+      "description": "反汇编指定函数或地址",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "description": "函数名或 0x 地址"
+          }
+        },
+        "required": [
+          "path",
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "list_strings",
+      "description": "提取字符串并过滤",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "minLength": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.4.0"
+  },
+  "author": "dsh-community",
+  "homepage": "https://github.com/radareorg/radare2-mcp",
+  "keywords": [
+    "reverse",
+    "radare2",
+    "binary",
+    "disasm"
+  ]
+}

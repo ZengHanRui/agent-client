@@ -1,0 +1,16 @@
+[package]
+name = "agent-launcher"
+version = "0.1.0"
+edition = "2021"
+description = "单文件 EXE 启动器：把 Electron 发布目录附加在自身尾部，运行时释放到固定缓存目录后启动真实 exe"
+
+[[bin]]
+name = "agent-launcher"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

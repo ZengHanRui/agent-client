@@ -1,0 +1,24 @@
+{
+  "id": "dsh-context-v3",
+  "name": "DSH 上下文观察（v3 布局）",
+  "version": "3.0.0-beta.1",
+  "apiVersion": "3",
+  "engines": {
+    "dsh": ">=0.2.2 <0.4.0",
+    "node": ">=20"
+  },
+  "capabilities": {
+    "extensionPoints": ["context/inspect", "agent/pre-step"],
+    "tools": [
+      {
+        "name": "context_stats",
+        "description": "返回当前上下文占用统计",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "detail": { "type": "boolean" } }
+        }
+      }
+    ]
+  },
+  "description": "后续版本布局：engines + capabilities.tools + extensionPoints。归一化应把 capabilities.tools 提升为顶层 tools，判 v3 / compatible。"
+}

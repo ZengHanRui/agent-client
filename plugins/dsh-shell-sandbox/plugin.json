@@ -1,0 +1,48 @@
+{
+  "id": "dsh-shell-sandbox",
+  "name": "沙箱执行",
+  "version": "0.8.0",
+  "apiVersion": "v3",
+  "description": "把命令丢进一次性容器执行，返回 stdout / stderr / 退出码；与本机 shell 隔离，用完即销毁。",
+  "tools": [
+    {
+      "name": "sandbox_exec",
+      "description": "在一次性容器里执行命令",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "description": "默认 alpine:3.20"
+          },
+          "timeoutMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "sandbox_status",
+      "description": "查看沙箱后端可用性与镜像列表",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.4.0"
+  },
+  "author": "dsh-community",
+  "keywords": [
+    "sandbox",
+    "docker",
+    "exec"
+  ]
+}

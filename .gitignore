@@ -1,0 +1,69 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# 本地环境变量（示例文件保留）
+.env
+.env.*
+!.env.example
+
+# 本地数据库与运行期数据（根目录 data/ 是运行时数据，不是源码）
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/data/*
+!/data/.gitkeep
+
+# 安装/还原日志（仅本地调试用）
+install.log
+.restore.exit
+.deps-restored.json
+
+# 密钥材料
+master.key
+*.key
+*.pem
+
+# 日志与系统文件
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.idea/
+
+# ── 桌面端打包与原生构建产物（体积大，按需重建）──────────────────────────
+# 打包目录 366MB 级：npm run dist:win
+apps/desktop/release/
+apps/desktop/release-*/
+# Rust 构建缓存与二进制：npm run build:native -w @agent/desktop
+apps/desktop/native/agentscan/target/
+apps/desktop/native/bin/
+apps/desktop/native/agentscan.exe
+# 图标由 build/make-icon.mjs 生成（打包时缺了会自动重建）
+apps/desktop/build/*.ico
+apps/desktop/build/*.png
+
+# ── 仅存在于本机、不适合进公开仓库的东西 ─────────────────────────────────
+# 离线依赖快照（第三方 node_modules，非本仓库源码）：需要时 npm install
+vendor/
+# 本地技能库（个人沉淀，应用运行时不依赖）
+presets/
+# 内部交接文档与个人笔记
+HANDOFF.md
+HANDOVER.md
+编程自律条款.md
+BUILD-INFO.txt
+# 内部 npm 镜像配置（会覆盖使用者自己的 .npmrc）
+.npmrc
+# 本机临时脚本
+user_code.cpp
+.workbuddy/
+.workbuddy-ai/
+
+# 已移除网页版的归档（保留在本地，不进仓库）
+_archive/

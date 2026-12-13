@@ -1,0 +1,60 @@
+{
+  "name": "agent-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@10.8.2",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @agent/server",
+    "dev:server": "npm run dev -w @agent/server",
+    "dev:desktop": "npm run dev -w @agent/desktop",
+    "start": "node scripts/start-desktop.mjs",
+    "start:server": "npm run start -w @agent/server",
+    "mock:upstream": "node scripts/mock-upstream.mjs",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "build": "npm run typecheck && npm run build -w @agent/desktop",
+    "db:reset": "node scripts/reset-db.mjs",
+    "verify:loop": "node scripts/verify-loop.mjs",
+    "verify:agent": "node scripts/verify-agent.mjs",
+    "verify:fs": "node scripts/verify-fs.mjs",
+    "verify:standard": "node scripts/verify-standard.mjs",
+    "verify:rewind": "node scripts/verify-rewind.mjs",
+    "verify:plugin-compat": "node scripts/verify-plugin-compat.mjs",
+    "verify:extras": "node scripts/verify-extras.mjs",
+    "verify:mcp": "node scripts/verify-mcp-catalog.mjs",
+    "verify:market": "node scripts/verify-plugin-market.mjs",
+    "verify:context": "node scripts/verify-context.mjs",
+    "verify:retry": "node scripts/verify-retry.mjs",
+    "verify:agent-ui": "node scripts/verify-agent-ui.mjs",
+    "verify:team": "node scripts/verify-team.mjs",
+    "verify:research": "node --import tsx scripts/verify-research.mjs",
+    "verify:all": "bash scripts/verify-all.sh",
+    "test": "bash scripts/verify-all.sh",
+    "deps:restore": "node scripts/restore-deps.mjs",
+    "deps:check": "node scripts/restore-deps.mjs --check",
+    "deps:list": "node scripts/restore-deps.mjs --list",
+    "vendor:build": "node scripts/build-vendor.mjs",
+    "build:native": "npm run build:native -w @agent/desktop",
+    "dist:win": "npm run dist:win -w @agent/desktop"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "eslint-plugin-react-refresh": "^0.4.16",
+    "globals": "^15.14.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.18.2"
+  }
+}

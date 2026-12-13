@@ -1,0 +1,20 @@
+{
+  "id": "dsh-kb-v1",
+  "displayName": "DSH 知识库（v0.1 插件）",
+  "plugin_version": "1.3.2",
+  "api_version": "1",
+  "dshVersion": "0.1.9",
+  "compatibleReleases": ["0.1.0-rc.5 - 0.1.0-rc.6"],
+  "description": "0.1 时代布局：api_version / dshVersion / compatibleReleases 混用。声明范围与 host 0.2.2 冲突，应判 incompatible 并禁用工具，但可用「精确豁免」恢复。",
+  "tools": [
+    {
+      "name": "kb_lookup",
+      "description": "查询本地知识库条目",
+      "parameters": {
+        "type": "object",
+        "properties": { "query": { "type": "string" } }
+      }
+    }
+  ],
+  "hooks": ["session/start"]
+}

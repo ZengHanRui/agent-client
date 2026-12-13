@@ -1,0 +1,32 @@
+{
+  "id": "dsh-search-v2",
+  "name": "DSH 搜索与抓取（0.2 插件）",
+  "version": "2.1.0",
+  "apiVersion": "2",
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.1-rc.1 <0.3.0"
+  },
+  "testedReleases": ["0.2.1-rc.2", "0.2.2-rc.1"],
+  "description": "0.2 时代布局：apiVersion + peerDependencies 范围 + 已测试版本列表。应判 compatible。",
+  "tools": [
+    {
+      "name": "web_search",
+      "description": "搜索网页并返回摘要",
+      "parameters": {
+        "type": "object",
+        "properties": { "query": { "type": "string" }, "limit": { "type": "number" } },
+        "required": ["query"]
+      }
+    },
+    {
+      "name": "fetch_page",
+      "description": "抓取页面正文",
+      "parameters": {
+        "type": "object",
+        "properties": { "url": { "type": "string" } },
+        "required": ["url"]
+      }
+    }
+  ],
+  "extensionPoints": ["web/fetch", "tools/pre-execute"]
+}

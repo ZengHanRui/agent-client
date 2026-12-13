@@ -1,0 +1,17 @@
+{
+  "id": "dsh-echo-legacy",
+  "name": "DSH Echo（0.1 之前）",
+  "version": "0.0.4",
+  "description": "最早期布局：只有 version，没有任何 host 版本声明。归一化应判为 legacy / unverified，但仍照常登记工具。",
+  "tools": [
+    {
+      "name": "echo_text",
+      "description": "回显传入的文本",
+      "parameters": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } },
+        "required": ["text"]
+      }
+    }
+  ]
+}

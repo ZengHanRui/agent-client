@@ -1,0 +1,66 @@
+{
+  "id": "DDDMUC/dsh-free-search",
+  "name": "dsh-free-search",
+  "version": "0.9.48",
+  "apiVersion": "v3",
+  "description": "DSH 免费搜索插件：7 个引擎（DuckDuckGo/Bing/SearXNG 免费 + Exa/Perplexity/DeepSeek 付费）、自动回退、设置页 UI（API key 输入 + 官网链接）、web_fetch、引擎测试工具。",
+  "author": "DDDMUC",
+  "homepage": "https://github.com/DDDMUC/dsh-free-search",
+  "keywords": [
+    "shell",
+    "fs-write",
+    "fs-read",
+    "network",
+    "credentials",
+    "env",
+    "dsh-free-search"
+  ],
+  "tools": [],
+  "x-awesome": {
+    "registry": "https://awesome-dsh-plugin.com/plugins.json",
+    "install": "dsh plugin --profile web add dsh-free-search",
+    "npm": "dsh-free-search",
+    "category": "browser",
+    "manifestSource": "https://cdn.jsdelivr.net/npm/dsh-free-search/package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-commands",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ],
+      "platform": "web"
+    },
+    "engines": {
+      "dsh": ">=0.2.1-rc.2 <0.4.0-0"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.1-rc.2": "compatible",
+        "0.2.1-rc.5": "compatible",
+        "0.2.2-rc.1": "compatible",
+        "0.2.2-rc.2": "compatible"
+      }
+    }
+  },
+  "bin": {
+    "dsh-free-search-mcp": "./bin/mcp.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-client-ui-commands": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-settings": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/schemastery": ">=3.18.4 <4",
+    "react": "^18.2.0"
+  }
+}

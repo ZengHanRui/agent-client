@@ -1,0 +1,42 @@
+{
+  "id": "liustack/modlens",
+  "name": "modlens",
+  "version": "3.27.5",
+  "apiVersion": "v3",
+  "description": "为纯文本模型架起视觉桥梁：粘贴图片，输出结构化 JSON 证据（OCR、版面、语义）。",
+  "author": "liustack",
+  "homepage": "https://github.com/liustack/modlens",
+  "keywords": [
+    "shell",
+    "fs-write",
+    "fs-read",
+    "network",
+    "env",
+    "llm",
+    "@liustack/modlens"
+  ],
+  "tools": [],
+  "x-awesome": {
+    "registry": "https://awesome-dsh-plugin.com/plugins.json",
+    "install": "dsh plugin --profile web add @liustack/modlens",
+    "npm": "@liustack/modlens",
+    "category": "vision",
+    "manifestSource": "https://cdn.jsdelivr.net/npm/%40liustack%2Fmodlens/package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "bin": {
+    "modlens": "dist/main.js"
+  },
+  "engines": {
+    "node": ">=22.19"
+  }
+}

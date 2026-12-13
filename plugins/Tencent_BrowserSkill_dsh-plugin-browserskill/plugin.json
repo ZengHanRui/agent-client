@@ -1,0 +1,45 @@
+{
+  "id": "Tencent/BrowserSkill#dsh-plugin-browserskill",
+  "name": "BrowserSkill#dsh-plugin-browserskill",
+  "version": "0.5.0",
+  "apiVersion": "v3",
+  "description": "BrowserSkill 的 DeepSeek Harness 浏览器自动化桥接插件，通过原生浏览器工具控制可见的 Chrome 和 Edge Agent Window，支持可访问性与 VOM 页面观察、截图、隔离的多会话控制和 Web UI 实时观察浮层。",
+  "author": "Tencent",
+  "homepage": "https://github.com/Tencent/BrowserSkill/tree/main/packages/dsh-plugin-browserskill",
+  "keywords": [
+    "@wxg-prc-cpg/browser-skill-dsh-plugin"
+  ],
+  "tools": [],
+  "x-awesome": {
+    "registry": "https://awesome-dsh-plugin.com/plugins.json",
+    "install": "dsh plugin --profile web add @wxg-prc-cpg/browser-skill-dsh-plugin",
+    "npm": "@wxg-prc-cpg/browser-skill-dsh-plugin",
+    "category": "browser",
+    "manifestSource": "https://cdn.jsdelivr.net/npm/%40wxg-prc-cpg%2Fbrowser-skill-dsh-plugin/package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/dsh-attachment": "^0.1.5-rc.3 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "^0.1.5-rc.3 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-tool": "^0.1.5-rc.3 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.1.5-rc.3 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.1.5-rc.3 || ^0.2.0-rc.1",
+    "@deepseek-ai/schemastery": "^3.18.2",
+    "react": "^18.2.0"
+  }
+}

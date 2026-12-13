@@ -1,0 +1,183 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * 双主题：纯黑白（neutral grayscale）。
+ * 约束：所有色值必须满足 R=G=B（无任何色相），强调色也不许带颜色——
+ * 「强调」用对比度表达（浅色主题=近黑，深色主题=近白），语义色（成功/失败/模式）
+ * 用「亮/暗 + 符号 + 边框」区分，不靠红绿蓝。
+ * 改色值后请跑 npm run smoke -w @agent/desktop，它会输出两张主题截图的色度统计。
+ */
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --panel: #111111;
+  --panel-2: #181818;
+  --line: #262626;
+  --ink: #f2f2f2;
+  --muted: #a1a1a1;
+  --faint: #6e6e6e;
+  /* accent = 强调（黑白反色）。深色主题下是近白，浅色主题下是近黑。 */
+  --accent: #f2f2f2;
+  --accent-soft: rgba(255, 255, 255, 0.12);
+  /* 三种线程模式：只用明度区分，不带色相 */
+  --local: #d4d4d4;
+  --worktree: #9a9a9a;
+  --cloud: #6e6e6e;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #fafafa;
+  --panel-2: #f1f1f1;
+  --line: #e3e3e3;
+  --ink: #101010;
+  --muted: #5c5c5c;
+  --faint: #8f8f8f;
+  --accent: #101010;
+  --accent-soft: rgba(0, 0, 0, 0.08);
+  --local: #2e2e2e;
+  --worktree: #6b6b6b;
+  --cloud: #9a9a9a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Inter, 'SF Pro Text', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--line) 80%, var(--muted));
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--faint);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.hairline {
+  border-color: var(--line);
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.stream-caret::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  border-radius: 1px;
+  animation: caret 1.1s steps(1, end) infinite;
+}
+
+@keyframes caret {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  95% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--accent-soft), transparent);
+  animation: shimmer 1.6s infinite;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.dot-grid {
+  background-image: radial-gradient(color-mix(in srgb, var(--line) 90%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.terminal-line {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+kbd {
+  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  font-size: 10px;
+}
+
+.shiki-body .shiki,
+.shiki-body pre {
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+.shiki-body code {
+  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.7;
+}

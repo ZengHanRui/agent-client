@@ -1,0 +1,175 @@
+/**
+ * MCP 服务器管理：配置持久化 + 客户端池 + 工具暴露。
+ *
+ * 配置文件：`userData/mcp-servers.json`，形如
+ *   [{ id, name, command, args, env, enabled }]
+ *
+ * 工具命名空间：`mcp__<serverId>__<toolName>`，避免与内置工具撞名；
+ * 暴露给模型时描述里带上服务器名，模型能判断该调用谁。
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { McpClient } from './client.mjs';
+
+let configPath = null;
+let servers = [];
+const clients = new Map();
+
+export function initMcp(userDataDir) {
+  configPath = join(userDataDir, 'mcp-servers.json');
+  try {
+    const raw = JSON.parse(readFileSync(configPath, 'utf8'));
+    servers = Array.isArray(raw?.servers) ? raw.servers : [];
+  } catch {
+    servers = [];
+  }
+  return servers;
+}
+
+function persist() {
+  if (!configPath) return;
+  writeFileSync(configPath, `${JSON.stringify({ servers }, null, 2)}\n`, 'utf8');
+}
+
+function slug(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
+export function listServers() {
+  return servers.map((server) => ({
+    ...server,
+    runtime: clients.get(server.id)?.snapshot() ?? { status: 'idle', tools: [], error: null },
+  }));
+}
+
+export function addServer(input) {
+  const command = String(input?.command ?? '').trim();
+  if (!command) throw new Error('缺少启动命令');
+  const name = String(input?.name ?? '').trim() || command;
+  const id = slug(name) || `mcp-${Date.now().toString(36)}`;
+  if (servers.some((server) => server.id === id)) throw new Error(`已存在同名服务器：${name}`);
+
+  const server = {
+    id,
+    name,
+    command,
+    args: Array.isArray(input?.args) ? input.args.map(String) : String(input?.args ?? '')
+      .split(/\s+/)
+      .filter(Boolean),
+    env: input?.env && typeof input.env === 'object' ? input.env : {},
+    enabled: input?.enabled !== false,
+    createdAt: new Date().toISOString(),
+  };
+  servers.push(server);
+  persist();
+  return server;
+}
+
+export function removeServer(id) {
+  clients.get(id)?.close();
+  clients.delete(id);
+  servers = servers.filter((server) => server.id !== id);
+  persist();
+}
+
+export function setEnabled(id, enabled) {
+  const server = servers.find((item) => item.id === id);
+  if (!server) throw new Error('服务器不存在');
+  server.enabled = Boolean(enabled);
+  if (!server.enabled) {
+    clients.get(id)?.close();
+    clients.delete(id);
+  }
+  persist();
+}
+
+function clientFor(server) {
+  let client = clients.get(server.id);
+  if (!client) {
+    client = new McpClient(server);
+    clients.set(server.id, client);
+  }
+  return client;
+}
+
+/** 连接（或复用）某个服务器，返回其工具列表。 */
+export async function connect(id) {
+  const server = servers.find((item) => item.id === id);
+  if (!server) throw new Error('服务器不存在');
+  if (!server.enabled) throw new Error('服务器已停用');
+  const client = clientFor(server);
+  await client.ensureStarted();
+  return client.snapshot();
+}
+
+/** 汇总所有启用服务器的工具，转成 OpenAI function calling 形状。 */
+export async function collectToolDefs() {
+  const defs = [];
+  for (const server of servers) {
+    if (!server.enabled) continue;
+    try {
+      const client = clientFor(server);
+      await client.ensureStarted();
+      for (const tool of client.tools) {
+        const name = `mcp__${server.id}__${tool.name}`;
+        defs.push({
+          name,
+          description: `[MCP:${server.name}] ${tool.description ?? ''}`.trim().slice(0, 500),
+          parameters:
+            tool.inputSchema && typeof tool.inputSchema === 'object'
+              ? tool.inputSchema
+              : { type: 'object', properties: {} },
+          mcp: { serverId: server.id, tool: String(tool.name) },
+        });
+      }
+    } catch (error) {
+      process.stderr.write(`[mcp] ${server.name} 工具加载失败：${String(error).slice(0, 200)}\n`);
+    }
+  }
+  return defs;
+}
+
+/** 执行 mcp__<server>__<tool>；不是 MCP 工具则返回 null 交给内置工具处理。 */
+export async function callMcpTool(fullName, input) {
+  if (!fullName.startsWith('mcp__')) return null;
+  const [, serverId, ...rest] = fullName.split('__');
+  const toolName = rest.join('__');
+  const server = servers.find((item) => item.id === serverId);
+  if (!server) return { ok: false, error: `MCP 服务器不存在：${serverId}` };
+  try {
+    const client = clientFor(server);
+    await client.ensureStarted();
+    return await client.callTool(toolName, input);
+  } catch (error) {
+    return { ok: false, error: String(error instanceof Error ? error.message : error) };
+  }
+}
+
+/** 连通性自检：起进程、initialize、列工具、退出。 */
+export async function probe(input) {
+  const server = {
+    id: 'probe',
+    name: String(input?.name ?? 'probe'),
+    command: String(input?.command ?? ''),
+    args: Array.isArray(input?.args) ? input.args.map(String) : [],
+    env: input?.env && typeof input.env === 'object' ? input.env : {},
+  };
+  if (!server.command) throw new Error('缺少启动命令');
+  const client = new McpClient(server);
+  try {
+    await client.ensureStarted();
+    const snapshot = client.snapshot();
+    return { ok: true, tools: snapshot.tools };
+  } finally {
+    client.close();
+  }
+}
+
+export function closeAll() {
+  for (const client of clients.values()) client.close();
+  clients.clear();
+}

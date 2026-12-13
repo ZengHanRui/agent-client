@@ -1,0 +1,82 @@
+{
+  "id": "dsh-code-index",
+  "name": "代码索引",
+  "version": "1.8.0",
+  "apiVersion": "v3",
+  "description": "为仓库建符号索引，支持按名查找定义、查调用链；大仓库里比全文 grep 更省上下文。",
+  "tools": [
+    {
+      "name": "index_repo",
+      "description": "为指定目录建立或增量更新索引",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "相对工作区的目录，默认 ."
+          },
+          "include": {
+            "type": "string",
+            "description": "glob，例如 src/**/*.ts"
+          }
+        }
+      }
+    },
+    {
+      "name": "find_symbol",
+      "description": "按符号名查找定义位置",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "function",
+              "class",
+              "type",
+              "all"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "call_graph",
+      "description": "查看某个符号的调用方/被调用方",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "callers",
+              "callees",
+              "both"
+            ]
+          }
+        },
+        "required": [
+          "symbol"
+        ]
+      }
+    }
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.4.0"
+  },
+  "author": "dsh-community",
+  "keywords": [
+    "code",
+    "index",
+    "symbol"
+  ]
+}

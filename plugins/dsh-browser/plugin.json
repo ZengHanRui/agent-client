@@ -1,0 +1,78 @@
+{
+  "id": "dsh-browser",
+  "name": "浏览器自动化",
+  "version": "2.0.3",
+  "apiVersion": "v3",
+  "description": "打开页面、点击、填表、截图，用于前端联调与端到端验证；也能处理需要登录态的后台。",
+  "tools": [
+    {
+      "name": "browser_open",
+      "description": "打开页面并等待加载完成",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "waitUntil": {
+            "type": "string",
+            "enum": [
+              "load",
+              "domcontentloaded",
+              "networkidle"
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "browser_click",
+      "description": "按选择器点击元素",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "selector": {
+            "type": "string"
+          },
+          "timeoutMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "selector"
+        ]
+      }
+    },
+    {
+      "name": "browser_screenshot",
+      "description": "截图并保存到工作区",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "相对工作区的输出路径"
+          },
+          "fullPage": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.4.0"
+  },
+  "author": "dsh-community",
+  "keywords": [
+    "browser",
+    "e2e",
+    "screenshot"
+  ]
+}

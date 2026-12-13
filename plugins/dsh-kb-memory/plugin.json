@@ -1,0 +1,63 @@
+{
+  "id": "dsh-kb-memory",
+  "name": "记忆图谱",
+  "version": "1.6.2",
+  "apiVersion": "v3",
+  "description": "以实体-关系图沉淀跨会话知识：记住项目约定、踩过的坑、接口约束，下次直接召回。",
+  "tools": [
+    {
+      "name": "remember",
+      "description": "写入一条实体与事实",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "entity"
+        ]
+      }
+    },
+    {
+      "name": "recall",
+      "description": "按关键词召回相关实体与关系",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  ],
+  "engines": {
+    "dsh": ">=0.2.0 <0.4.0"
+  },
+  "author": "dsh-community",
+  "keywords": [
+    "memory",
+    "graph",
+    "knowledge"
+  ]
+}
