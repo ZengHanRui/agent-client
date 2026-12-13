@@ -1,0 +1,14 @@
+# 统一换行，避免 Windows 检出把整仓标成 modified
+* text=auto eol=lf
+
+# 明确的二进制（不参与换行转换与 diff）
+*.png binary
+*.jpg binary
+*.ico binary
+*.exe binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+
+# 生成物不参与语言统计
+package-lock.json linguist-generated=true
