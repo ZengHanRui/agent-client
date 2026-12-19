@@ -40,7 +40,7 @@ import {
   setThreadWorkspace as setAgentWorkspace,
   threadView,
 } from './agent/runtime.mjs';
-import { safePath, setChangeRecorder, setScanBinary, workspaceTree, workspaceTreeNative } from './agent/tools.mjs';
+import { safePath, setChangeRecorder, setScanBinary, setShellBinary, workspaceTree, workspaceTreeNative } from './agent/tools.mjs';
 import { isAllowedExternalUrl } from './url-guard.mjs';
 import { runBrowserTool, setBrowserEmitter } from './agent/browser.mjs';
 import {
@@ -91,6 +91,11 @@ setScanBinary(
     ? join(process.resourcesPath, 'bin', 'agentscan.exe')
     : join(ROOT, 'native', 'bin', 'agentscan.exe'),
 );
+// 内置 Rust shell：打包态 resources/bin，开发态 native/bin；缺失时 run_command 回落系统 shell
+const SHELL_BIN = app.isPackaged
+  ? join(process.resourcesPath, 'bin', 'agentshell.exe')
+  : join(ROOT, 'native', 'bin', 'agentshell.exe');
+setShellBinary(SHELL_BIN);
 const DEV_URL = process.env.DESKTOP_DEV_URL ?? '';
 const SMOKE = process.argv.includes('--smoke');
 
@@ -494,6 +499,25 @@ async function runModelProbe(hooks = {}) {
     child?.kill();
   }
   return result;
+}
+
+/** 内置 shell 终端会话：threadId → 常驻 agentshell --serve 子进程 */
+const shellSessions = new Map();
+const terminalQueues = new Map();
+function closeShellSession(threadId) {
+  const session = shellSessions.get(threadId);
+  if (!session) return;
+  shellSessions.delete(threadId);
+  try {
+    session.child.stdin?.end();
+    session.child.kill();
+  } catch {
+    /* 已退出 */
+  }
+}
+function closeAllShellSessions() {
+  for (const threadId of [...shellSessions.keys()]) closeShellSession(threadId);
+  terminalQueues.clear();
 }
 
 const realTurns = new Map();
@@ -985,6 +1009,7 @@ app.whenReady().then(() => {
   ipcMain.handle('thread/delete', (_event, payload) => {
     const ids = Array.isArray(payload?.threadIds) ? payload.threadIds : [];
     if (ids.length === 0) return { ok: false, reason: 'no-ids' };
+    for (const id of ids) closeShellSession(String(id));
     const result = deleteAgentThreads(ids);
     // 一条都没删到（Mock 线程不在持久化里）→ 明确告知，别把持久化列表回灌给渲染层
     if (result.removed === 0) return { ok: false, reason: 'unknown-thread' };
@@ -1265,6 +1290,151 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('window:close', () => win?.close());
 
+  // ── 内置 shell 终端（agentshell --serve，每个线程一个常驻子进程，cwd 跨命令保持） ──
+  function shellSession(threadId, cwd) {
+    const existing = shellSessions.get(threadId);
+    // exitCode !== null 说明进程已经退出（比如上一条命令是 `exit`），不能复用
+    if (
+      existing &&
+      !existing.child.killed &&
+      existing.child.exitCode === null &&
+      existing.cwd === cwd
+    ) {
+      return existing;
+    }
+    if (existing) closeShellSession(threadId);
+    if (!existsSync(SHELL_BIN)) return { error: '内置 shell 不可用（agentshell.exe 缺失）' };
+    const env = {};
+    for (const [key, value] of Object.entries(process.env)) {
+      if (/key|token|secret|password/i.test(key)) continue;
+      env[key] = value;
+    }
+    const child = spawn(SHELL_BIN, ['--serve', '--cwd', cwd, '--timeout-ms', '120000'], {
+      cwd,
+      env,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const session = { child, pending: [], buffer: '', stderr: '', cwd, queue: Promise.resolve() };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      session.buffer += chunk;
+      let index;
+      while ((index = session.buffer.indexOf('\n')) >= 0) {
+        const line = session.buffer.slice(0, index).trim();
+        session.buffer = session.buffer.slice(index + 1);
+        if (!line) continue;
+        const next = session.pending.shift();
+        if (next) next(line);
+      }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => {
+      session.stderr += chunk;
+    });
+    child.on('error', (error) => {
+      const waiters = session.pending.splice(0);
+      for (const settle of waiters) settle(JSON.stringify({ ok: false, error: `shell 启动失败：${String(error)}` }));
+    });
+    child.on('close', () => {
+      const waiters = session.pending.splice(0);
+      for (const settle of waiters) settle(null);
+      if (shellSessions.get(threadId) === session) shellSessions.delete(threadId);
+    });
+    shellSessions.set(threadId, session);
+    return session;
+  }
+
+  ipcMain.handle('terminal:run', async (_event, payload) => {
+    const threadId = String(payload?.threadId ?? '');
+    const command = String(payload?.command ?? '');
+    const base = { ok: false, exitCode: 1, stdout: '', stderr: '', timedOut: false, elapsedMs: 0, cwd: null };
+    if (!threadId || !command.trim()) return { ...base, error: '命令为空' };
+    const thread = getAgentThread(threadId);
+    if (!thread?.workspace) return { ...base, error: '该会话还没有绑定工作区，先在输入栏下方选择目录' };
+
+    const execute = (attempt) =>
+      new Promise((resolvePromise) => {
+        // 每次执行时现取会话：上一条命令可能是 `exit`，会把常驻 shell 进程关掉
+        const session = shellSession(threadId, thread.workspace);
+        if (session.error) {
+          resolvePromise({ ...base, error: session.error, cwd: thread.workspace });
+          return;
+        }
+        let settled = false;
+        const settle = (value) => {
+          if (settled) return;
+          settled = true;
+          resolvePromise(value);
+        };
+        const timer = setTimeout(() => {
+          closeShellSession(threadId);
+          settle({ ...base, timedOut: true, exitCode: 124, error: '命令超时（120000ms）', cwd: thread.workspace });
+        }, 130000);
+        session.pending.push((line) => {
+          clearTimeout(timer);
+          // null = 会话在命令执行期间退出了（典型场景：命令是 `exit`）。
+          // 这时候不能把「shell 进程已退出」丢给用户，而是重新拉起会话重跑一次。
+          if (line === null) {
+            if (attempt < 1) {
+              execute(attempt + 1).then(settle);
+              return;
+            }
+            settle({ ...base, error: 'shell 进程已退出', cwd: thread.workspace });
+            return;
+          }
+          try {
+            const parsed = JSON.parse(line);
+            settle({
+              ok: parsed.ok !== false,
+              exitCode: Number(parsed.exitCode ?? 1),
+              stdout: String(parsed.stdout ?? ''),
+              stderr: String(parsed.stderr ?? ''),
+              timedOut: Boolean(parsed.timedOut),
+              elapsedMs: Number(parsed.elapsedMs ?? 0),
+              cwd: typeof parsed.cwd === 'string' ? parsed.cwd : thread.workspace,
+              ...(parsed.ok === false ? { error: String(parsed.error ?? '执行失败') } : {}),
+            });
+          } catch {
+            settle({ ...base, error: 'shell 输出解析失败', cwd: thread.workspace });
+          }
+        });
+        try {
+          session.child.stdin.write(`${command.replace(/\r?\n/g, ' ')}\n`);
+        } catch (error) {
+          session.pending.pop();
+          clearTimeout(timer);
+          closeShellSession(threadId);
+          settle({ ...base, error: `写入 shell 失败：${String(error)}`, cwd: thread.workspace });
+        }
+      });
+
+    // 同一线程串行执行：排队，避免两条命令的输出串台
+    const queue = terminalQueues.get(threadId) ?? Promise.resolve();
+    const chained = queue.then(
+      () => execute(0),
+      () => execute(0),
+    );
+    terminalQueues.set(
+      threadId,
+      chained.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return chained;
+  });
+
+  ipcMain.handle('terminal:reset', (_event, payload) => {
+    closeShellSession(String(payload?.threadId ?? ''));
+    return { ok: true };
+  });
+
+  ipcMain.handle('terminal:close', () => {
+    for (const threadId of [...shellSessions.keys()]) closeShellSession(threadId);
+    return { ok: true };
+  });
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -1279,6 +1449,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   quitting = true;
   closeAllMcp();
+  closeAllShellSessions();
   server?.stdin.end();
   server?.kill();
 });

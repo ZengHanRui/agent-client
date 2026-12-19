@@ -13,8 +13,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CRATE = join(ROOT, 'native', 'agentscan');
-const OUT = join(ROOT, 'native', 'bin', 'agentscan.exe');
+const OUT_DIR = join(ROOT, 'native', 'bin');
+// 两个原生 crate：agentscan（grep/glob/tree）与 agentshell（内置完整 shell）
+const CRATES = ['agentscan', 'agentshell'];
 
 const cargo = process.env.AGENT_CARGO || 'cargo';
 console.log(`[native] cargo = ${cargo}`);
@@ -22,27 +23,32 @@ console.log(`[native] cargo = ${cargo}`);
 try {
   execFileSync(cargo, ['--version'], { stdio: 'pipe' });
 } catch {
-  console.error('[native] 找不到 cargo，跳过原生构建（客户端会回落到 JS 实现）');
+  console.error('[native] 找不到 cargo，跳过原生构建（客户端会回落到 JS / 系统 shell 实现）');
   process.exit(0);
 }
 
-console.log('[native] cargo build --release（首次会拉 regex/rayon）…');
-execFileSync(cargo, ['build', '--release'], {
-  cwd: CRATE,
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    CARGO_HOME: process.env.CARGO_HOME || undefined,
-  },
-});
-
-const built = join(CRATE, 'target', 'release', 'agentscan.exe');
-if (!existsSync(built)) {
-  console.error('[native] 构建产物缺失：', built);
-  process.exit(1);
+mkdirSync(OUT_DIR, { recursive: true });
+for (const name of CRATES) {
+  const crateDir = join(ROOT, 'native', name);
+  if (!existsSync(join(crateDir, 'Cargo.toml'))) {
+    console.log(`[native] 跳过 ${name}：缺少 native/${name}/Cargo.toml`);
+    continue;
+  }
+  console.log(`[native] cargo build --release（${name}）…`);
+  execFileSync(cargo, ['build', '--release'], {
+    cwd: crateDir,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      CARGO_HOME: process.env.CARGO_HOME || undefined,
+    },
+  });
+  const built = join(crateDir, 'target', 'release', `${name}.exe`);
+  if (!existsSync(built)) {
+    console.error(`[native] 构建产物缺失：${built}`);
+    process.exit(1);
+  }
+  const out = join(OUT_DIR, `${name}.exe`);
+  copyFileSync(built, out);
+  console.log(`[native] 已就绪：${out}（${(statSync(out).size / 1024).toFixed(0)} KB）`);
 }
-mkdirSync(dirname(OUT), { recursive: true });
-copyFileSync(built, OUT);
-console.log(
-  `[native] 已就绪：${OUT}（${(statSync(OUT).size / 1024).toFixed(0)} KB）`,
-);

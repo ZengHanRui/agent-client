@@ -18,6 +18,8 @@ import type {
   DshPlugin,
   ModelTestResult,
   WorkspaceNode,
+  TerminalEntry,
+  TerminalResult,
   Thread,
   Turn,
   Usage,
@@ -82,6 +84,8 @@ interface AppState {
   /** 审阅页：可逐 hunk 决策的文件变更 */
   reviewChanges: ReviewChange[];
   reviewError: string | null;
+  /** 终端页签：按 threadId 保存交互执行的命令记录 */
+  terminalSessions: Record<string, TerminalEntry[]>;
   init: () => Promise<void>;
   selectThread: (threadId: string) => Promise<void>;
   newThread: () => Promise<void>;
@@ -179,6 +183,10 @@ interface AppState {
   connectMcpServer: (id: string) => Promise<{ ok: boolean; error?: string }>;
   sendSide: (text: string) => Promise<void>;
   clearSide: () => void;
+  /** 终端页签：在当前会话的持久 shell 里执行一条命令 */
+  runTerminalCommand: (command: string) => Promise<void>;
+  /** 终端页签：清空当前会话的本地输出缓冲 */
+  clearTerminal: () => void;
   loadWorkspace: () => Promise<void>;
   setActivityExpanded: (turnId: string, open: boolean) => void;
   windowAction: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
@@ -187,6 +195,7 @@ interface AppState {
 const pendingPrompts = new Map<string, string>();
 let booted = false;
 let unsubscribed = false;
+let terminalSeq = 0;
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
@@ -525,6 +534,7 @@ export const useAppStore = create<AppState>((set, get) => {
     browserNav: null,
     reviewChanges: [],
     reviewError: null,
+    terminalSessions: {},
 
     async init() {
       const theme = get().theme;
@@ -863,6 +873,8 @@ export const useAppStore = create<AppState>((set, get) => {
 
       const turns = { ...get().turns };
       for (const id of ids) delete turns[id];
+      const terminalSessions = { ...get().terminalSessions };
+      for (const id of ids) delete terminalSessions[id];
       const active = get().activeThreadId;
       // 删掉当前会话后，优先留在同一个项目里选下一条。
       // 原来直接取 remaining[0]，那是全量列表的第一条——侧栏现在按项目过滤，
@@ -879,6 +891,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set({
         threads: remaining,
         turns,
+        terminalSessions,
         activeThreadId: nextActive,
         composerQuote: null,
     composerFocusToken: 0,
@@ -1133,6 +1146,45 @@ export const useAppStore = create<AppState>((set, get) => {
     },
     clearSide() {
       set({ sideMessages: [], sideError: null, sideStreaming: false });
+    },
+    async runTerminalCommand(command) {
+      const threadId = get().activeThreadId;
+      if (!threadId) return;
+      let result: TerminalResult;
+      try {
+        result = await bridge.terminal.run(threadId, command);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        result = {
+          ok: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: message,
+          timedOut: false,
+          elapsedMs: 0,
+          cwd: null,
+          error: message,
+        };
+      }
+      terminalSeq += 1;
+      const entry: TerminalEntry = {
+        id: `term_${Date.now().toString(36)}_${terminalSeq}`,
+        command,
+        result,
+      };
+      set((state) => ({
+        terminalSessions: {
+          ...state.terminalSessions,
+          [threadId]: [...(state.terminalSessions[threadId] ?? []), entry],
+        },
+      }));
+    },
+    clearTerminal() {
+      const threadId = get().activeThreadId;
+      if (!threadId) return;
+      set((state) => ({
+        terminalSessions: { ...state.terminalSessions, [threadId]: [] },
+      }));
     },
     async selectProject(projectId, path) {
       // 点项目 = 切到那个项目的对话。语义只有两条：

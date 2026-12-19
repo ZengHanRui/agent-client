@@ -13,7 +13,8 @@
  *   4. apps/desktop/data/browser-human-fingerprint-check.mjs
  *   5. apps/desktop/data/external-url-guard-check.mjs
  *   6. apps/desktop/data/project-switch-check.mjs        （node --import tsx）
- *   7. apps/desktop/data/thread-tools.test.mjs
+ *   7. apps/desktop/data/shell-check.mjs                 （内置 Rust shell 回归）
+ *   8. apps/desktop/data/thread-tools.test.mjs
  *
  * 未纳入的检查及原因：
  *   - apps/desktop/data/native-grep-parity.mjs：依赖已构建的 Rust 二进制
@@ -42,6 +43,7 @@ const checks = [
   { name: 'browser-capture-check', file: 'data/browser-capture-check.mjs' },
   { name: 'browser-human-fingerprint-check', file: 'data/browser-human-fingerprint-check.mjs' },
   { name: 'external-url-guard-check', file: 'data/external-url-guard-check.mjs' },
+  { name: 'shell-check', file: 'data/shell-check.mjs' },
   { name: 'project-switch-check', file: 'data/project-switch-check.mjs', nodeArgs: ['--import', 'tsx'] },
   { name: 'thread-tools.test', file: 'data/thread-tools.test.mjs' },
 ];

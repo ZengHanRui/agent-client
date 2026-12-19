@@ -30,6 +30,19 @@ export function setScanBinary(path) {
   scanBinary = path && existsSync(path) ? path : null;
 }
 
+/**
+ * 内置 Rust shell（native/agentshell）。
+ *
+ * run_command 优先走它：一次性执行 `agentshell -c <cmd> --cwd <dir> --timeout-ms <ms>`，
+ * 输出单行 JSON。它有内建 cd/echo/export、管道、重定向、通配与环境变量展开，
+ * 不再依赖系统 cmd.exe（但 .bat/.cmd 与 cmd 内建仍由它转交 cmd.exe 执行）。
+ * 二进制缺失 / 启动失败 / 输出不是合法 JSON 时自动回落到系统 shell，功能不受影响。
+ */
+let shellBinary = null;
+export function setShellBinary(path) {
+  shellBinary = path && existsSync(path) ? path : null;
+}
+
 function runScan(args) {
   return new Promise((done) => {
     execFile(
@@ -657,7 +670,65 @@ function sanitizedEnv() {
   return env;
 }
 
-function runCommand(command, cwd, timeoutMs, signal) {
+/**
+ * 原生 shell 执行（一次性）。返回 null 表示「请走系统 shell 兜底」。
+ */
+function runCommandViaShell(command, cwd, timeoutMs, signal) {
+  if (!shellBinary) return Promise.resolve(null);
+  return new Promise((resolvePromise) => {
+    execFile(
+      shellBinary,
+      ['-c', command, '--cwd', cwd, '--timeout-ms', String(timeoutMs)],
+      {
+        timeout: timeoutMs + 5000,
+        windowsHide: true,
+        maxBuffer: 16 * 1024 * 1024,
+        env: sanitizedEnv(),
+      },
+      (error, stdout) => {
+        if (signal?.aborted) {
+          resolvePromise({ ok: false, error: '已中止', output: '' });
+          return;
+        }
+        const line = String(stdout ?? '').trim().split('\n').pop() ?? '';
+        let payload = null;
+        try {
+          payload = JSON.parse(line);
+        } catch {
+          payload = null;
+        }
+        if (!payload || typeof payload !== 'object') {
+          resolvePromise(null); // 原生没跑起来：交给系统 shell
+          return;
+        }
+        if (payload.ok === false) {
+          resolvePromise({ ok: false, error: String(payload.error ?? '内置 shell 执行失败'), output: '' });
+          return;
+        }
+        const combined = `${payload.stdout ?? ''}${payload.stderr ?? ''}`.trim() || '(无输出)';
+        const exitCode = Number(payload.exitCode ?? 1);
+        const timedOut = Boolean(payload.timedOut);
+        const output = truncate(
+          timedOut ? `${combined}\n命令超时（${timeoutMs}ms）` : combined,
+        );
+        resolvePromise({
+          ok: exitCode === 0 && !timedOut,
+          output,
+          meta: { exitCode, command, timedOut, elapsedMs: payload.elapsedMs ?? 0, shell: 'agentshell' },
+          error: timedOut ? `命令超时（${timeoutMs}ms）` : exitCode === 0 ? undefined : `退出码 ${exitCode}`,
+        });
+      },
+    );
+  });
+}
+
+async function runCommand(command, cwd, timeoutMs, signal) {
+  const native = await runCommandViaShell(command, cwd, timeoutMs, signal);
+  if (native) return native;
+  return runCommandSystem(command, cwd, timeoutMs, signal);
+}
+
+function runCommandSystem(command, cwd, timeoutMs, signal) {
   return new Promise((resolvePromise) => {
     const isWindows = process.platform === 'win32';
     const shell = isWindows ? process.env.COMSPEC ?? 'cmd.exe' : '/bin/sh';

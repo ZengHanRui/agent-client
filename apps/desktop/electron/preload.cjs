@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld('codexDesktop', {
     rollback: (id) => ipcRenderer.invoke('review:rollback', id),
     acceptAll: (id) => ipcRenderer.invoke('review:accept-all', id),
   },
+  terminal: {
+    run: (threadId, command) => ipcRenderer.invoke('terminal:run', { threadId, command }),
+    reset: (threadId) => ipcRenderer.invoke('terminal:reset', { threadId }),
+  },
   workspace: {
     pick: (threadId) => ipcRenderer.invoke('workspace:pick', { threadId }),
     set: (threadId, path) => ipcRenderer.invoke('workspace:set', { threadId, path }),

@@ -97,6 +97,19 @@ export const bridge: DesktopApi = window.codexDesktop ?? {
   shell: {
     openExternal: async () => ({ ok: false }),
   },
+  terminal: {
+    run: async () => ({
+      ok: false,
+      exitCode: 1,
+      stdout: '',
+      stderr: '',
+      timedOut: false,
+      elapsedMs: 0,
+      cwd: null,
+      error: '仅桌面端可用',
+    }),
+    reset: async () => ({ ok: false }),
+  },
   mcp: {
     list: async () => ({ servers: [] }),
     add: async () => ({ ok: false, error: '浏览器预览不支持 MCP' }),

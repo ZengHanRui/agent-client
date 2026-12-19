@@ -1,0 +1,18 @@
+[package]
+name = "agentshell"
+version = "0.1.0"
+edition = "2021"
+description = "AGENT 桌面端内置的完整 shell：词法/管道/重定向/展开/内建命令/超时，仅用 std"
+
+[[bin]]
+name = "agentshell"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
