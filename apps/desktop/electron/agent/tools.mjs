@@ -15,6 +15,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { computeChange } from './diff.mjs';
+import { runAiShellCommand } from './ai-shell.mjs';
+import { checkDangerousCommand } from './shell-guard.mjs';
 
 /**
  * 原生扫描器（native/agentscan）。
@@ -213,8 +215,15 @@ export const TOOL_DEFS = [
   },
   {
     name: 'run_command',
-    description:
-      '在工作区根目录执行命令（Windows 默认 cmd.exe）。需要用户确认后才会执行；输出截断 20KB。',
+    description: [
+      '在给 AI 用的持久 shell 会话里执行命令（不是一次性 cmd.exe）：同一会话内 cd 与 export 跨调用保持，例如上一条 cd src 后，下一条命令就在 src 下。',
+      '支持 POSIX 风格语法：| && || ;、> >> < 2> 2>&1 &>、$VAR ${VAR} $?、~、按段通配 * ? [...]、FOO=bar cmd 前缀赋值；',
+      '内建 cd pwd echo export unset set env exit true false type，其中 type 文件 打印文件内容；',
+      '其它命令按 PATH/PATHEXT 解析，.bat/.cmd 与 dir/copy/del 等 cmd 内建会转交 cmd.exe /d /s /c 执行。',
+      '默认超时 30000ms（timeout_ms 可调，0 不限），输出超 20KB 截断，超时会杀整棵进程树。',
+      '输出第一行是状态头 [exit N · 耗时 · cwd=...]，据此判断成功/失败与当前目录（超时为 [timeout · ...]，中止为 [aborted · ...]）。',
+      '明显破坏性的命令（格式化磁盘、关机、删除盘符根、改注册表 HKLM 等）会被直接拒绝并返回原因。',
+    ].join('\n'),
     parameters: {
       type: 'object',
       properties: {
@@ -646,12 +655,27 @@ export async function runTool(name, input, ctx) {
     case 'run_command': {
       const command = String(input?.command ?? '').trim();
       if (!command) return fail('命令为空');
+      const danger = checkDangerousCommand(command);
+      if (danger) return fail(`已拒绝执行：${danger.reason}`);
       const denied = await checkPermission('run_command', ctx, {
         command,
         summary: '执行命令',
       });
       if (denied) return denied;
-      return runCommand(command, workspace, Number(input?.timeout_ms ?? DEFAULT_TIMEOUT), ctx.signal);
+      const timeoutMs = Number(input?.timeout_ms ?? DEFAULT_TIMEOUT);
+      // 有线程上下文时优先走给 AI 用的持久 shell（cd/export 跨调用保留）；
+      // ai-shell 不可用/未配置返回 null，或缺 threadId（如老测试直接调 runTool）时回落旧链路。
+      if (ctx.threadId) {
+        const stateful = await runAiShellCommand({
+          threadId: ctx.threadId,
+          workspace,
+          command,
+          timeoutMs,
+          signal: ctx.signal,
+        });
+        if (stateful) return formatAiShellResult(stateful, { command, timeoutMs, signal: ctx.signal });
+      }
+      return runCommand(command, workspace, timeoutMs, ctx.signal);
     }
 
     default:
@@ -659,6 +683,45 @@ export async function runTool(name, input, ctx) {
   }
 }
 
+
+/**
+ * 把持久 shell（ai-shell）的执行结果格式化成模型可读文本 + 结构化 meta。
+ * 状态头拼在 truncate 之后的最终输出最前面，避免长输出把状态头截掉。
+ */
+function formatAiShellResult(result, { command, timeoutMs, signal }) {
+  const timedOut = Boolean(result.timedOut);
+  const rawExit = Number(result.exitCode);
+  const elapsedMs = Number(result.elapsedMs ?? 0);
+  const aborted =
+    !timedOut &&
+    (Boolean(signal?.aborted) ||
+      rawExit === 130 ||
+      String(result.error ?? '').includes('中止'));
+  const exitCode = timedOut ? 124 : aborted ? 130 : Number.isFinite(rawExit) ? rawExit : result.ok ? 0 : -1;
+  const ok = exitCode === 0 && !timedOut && !aborted;
+  const cwd = result.cwd || '';
+  const timeoutLabel = timeoutMs > 0 ? timeoutMs : elapsedMs;
+  const header = timedOut
+    ? `[timeout · ${timeoutLabel}ms · exit 124 · cwd=${cwd}]`
+    : aborted
+      ? `[aborted · exit 130 · cwd=${cwd}]`
+      : `[exit ${exitCode} · ${elapsedMs}ms · cwd=${cwd}]`;
+  const combined = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim() || '(无输出)';
+  const output = `${header}\n${truncate(combined)}`;
+  const error = timedOut
+    ? `命令超时（${timeoutLabel}ms）`
+    : aborted
+      ? '已中止'
+      : exitCode === 0
+        ? undefined
+        : `退出码 ${exitCode}`;
+  return {
+    ok,
+    output,
+    meta: { exitCode, command, timedOut, elapsedMs, cwd, shell: 'agentshell', stateful: true },
+    error,
+  };
+}
 
 function sanitizedEnv() {
   const env = {};

@@ -44,6 +44,7 @@ const checks = [
   { name: 'browser-human-fingerprint-check', file: 'data/browser-human-fingerprint-check.mjs' },
   { name: 'external-url-guard-check', file: 'data/external-url-guard-check.mjs' },
   { name: 'shell-check', file: 'data/shell-check.mjs' },
+  { name: 'ai-shell-check', file: 'data/ai-shell-check.mjs' },
   { name: 'project-switch-check', file: 'data/project-switch-check.mjs', nodeArgs: ['--import', 'tsx'] },
   { name: 'thread-tools.test', file: 'data/thread-tools.test.mjs' },
 ];

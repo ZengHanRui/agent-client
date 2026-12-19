@@ -43,6 +43,7 @@ import {
 import { safePath, setChangeRecorder, setScanBinary, setShellBinary, workspaceTree, workspaceTreeNative } from './agent/tools.mjs';
 import { isAllowedExternalUrl } from './url-guard.mjs';
 import { runBrowserTool, setBrowserEmitter } from './agent/browser.mjs';
+import { closeAiShell, closeAllAiShells, configureAiShell } from './agent/ai-shell.mjs';
 import {
   activateSession as activateBrowserSession,
   bindGuest as bindBrowserGuest,
@@ -96,6 +97,8 @@ const SHELL_BIN = app.isPackaged
   ? join(process.resourcesPath, 'bin', 'agentshell.exe')
   : join(ROOT, 'native', 'bin', 'agentshell.exe');
 setShellBinary(SHELL_BIN);
+// AI 的 run_command 走每线程常驻的 agentshell --serve 会话（cwd / env 跨调用保持）
+configureAiShell(SHELL_BIN);
 const DEV_URL = process.env.DESKTOP_DEV_URL ?? '';
 const SMOKE = process.argv.includes('--smoke');
 
@@ -1009,7 +1012,10 @@ app.whenReady().then(() => {
   ipcMain.handle('thread/delete', (_event, payload) => {
     const ids = Array.isArray(payload?.threadIds) ? payload.threadIds : [];
     if (ids.length === 0) return { ok: false, reason: 'no-ids' };
-    for (const id of ids) closeShellSession(String(id));
+    for (const id of ids) {
+      closeShellSession(String(id));
+      closeAiShell(String(id));
+    }
     const result = deleteAgentThreads(ids);
     // 一条都没删到（Mock 线程不在持久化里）→ 明确告知，别把持久化列表回灌给渲染层
     if (result.removed === 0) return { ok: false, reason: 'unknown-thread' };
@@ -1450,6 +1456,7 @@ app.on('before-quit', () => {
   quitting = true;
   closeAllMcp();
   closeAllShellSessions();
+  closeAllAiShells();
   server?.stdin.end();
   server?.kill();
 });
