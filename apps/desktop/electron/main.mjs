@@ -504,6 +504,24 @@ async function runModelProbe(hooks = {}) {
   return result;
 }
 
+/**
+ * 新会话继承工作目录。
+ *
+ * 为什么需要：工作区是「按线程」存的（thread.workspace），新建对话默认 workspace=null，
+ * 而 runtime 在 workspace 为空时不下发文件/命令工具 —— 用户在默认项目下点「+」开新对话，
+ * 问 AI「帮我创建个文件」，AI 根本没有 write_file 可用，只能回「无法创建文件」。
+ * 继承顺序：同项目最近活跃的带目录线程 → 任意带目录线程 → 本进程最近一次绑定的目录。
+ */
+let lastBoundWorkspace = null;
+function inheritedWorkspace(projectId) {
+  const threads = listAgentThreads();
+  const sameProject = threads.find((item) => item.workspace && (!projectId || item.projectId === projectId));
+  if (sameProject?.workspace) return sameProject.workspace;
+  const any = threads.find((item) => item.workspace);
+  if (any?.workspace) return any.workspace;
+  return lastBoundWorkspace;
+}
+
 const realTurns = new Map();
 const pendingApprovals = new Map();
 let lastActiveThreadId = null;
@@ -680,7 +698,11 @@ async function handleRequest(method, params) {
       return { turns: readAgentTurns(threadId) };
     }
     if (method === 'thread/start') {
-      const created = createAgentThread({ title: params?.title, projectId: params?.projectId });
+      const created = createAgentThread({
+        title: params?.title,
+        projectId: params?.projectId,
+        workspace: params?.workspace ?? inheritedWorkspace(String(params?.projectId ?? '')),
+      });
       lastActiveThreadId = created.id;
       const thread = threadView(created);
       sendToRenderer('app-server:event', {
@@ -1022,6 +1044,7 @@ app.whenReady().then(() => {
     });
     if (result.canceled || !result.filePaths[0]) return { canceled: true };
     const dir = result.filePaths[0];
+    lastBoundWorkspace = dir;
     const targetId = String(payload?.threadId ?? lastActiveThreadId ?? '');
     if (!targetId) return { canceled: false, path: dir, bound: false };
     const thread = setAgentWorkspace(targetId, dir);
@@ -1038,6 +1061,7 @@ app.whenReady().then(() => {
       return { ok: false, reason: 'not-a-directory' };
     }
     const thread = setAgentWorkspace(String(threadId ?? ''), target);
+    if (thread) lastBoundWorkspace = target;
     // 区分两种失败：目录本身不可用 vs 这个线程不在持久化里（Mock 会话）
     return thread ? { ok: true, path: thread.workspace } : { ok: false, reason: 'unknown-thread' };
   });

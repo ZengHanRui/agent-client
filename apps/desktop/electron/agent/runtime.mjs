@@ -197,7 +197,7 @@ export function buildSystemPrompt(workspace) {
       break;
     }
   } else {
-    parts.push('当前会话尚未绑定工作区，读写文件类工具会失败；需要时提示用户在设置里选择项目目录。');
+    parts.push('当前会话尚未绑定工作目录：文件读写与命令工具暂不可用（不是你不能创建文件）。用户要求创建/修改/读取文件或执行命令时，直接告诉他点输入框下方的「选择目录」选一个项目目录，绑定后立刻可以操作。');
   }
   return parts.join('\n\n');
 }

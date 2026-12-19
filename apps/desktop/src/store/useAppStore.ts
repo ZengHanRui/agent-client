@@ -623,6 +623,8 @@ export const useAppStore = create<AppState>((set, get) => {
         activeThreadId: response.thread.id,
         turns: { ...state.turns, [response.thread.id]: [] },
       }));
+      // 新对话继承项目目录（主进程 thread/start 已带回 workspace）：同步工作区状态与文件树
+      void get().loadWorkspace();
     },
 
     async send(text, attachments) {
@@ -644,6 +646,7 @@ export const useAppStore = create<AppState>((set, get) => {
             turns: { ...state.turns, [created.thread.id]: [] },
           }));
           threadId = created.thread.id;
+          void get().loadWorkspace();
         } catch (error) {
           set({ error: error instanceof Error ? error.message : String(error) });
           return;

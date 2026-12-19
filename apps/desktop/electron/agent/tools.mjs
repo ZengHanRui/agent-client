@@ -477,6 +477,16 @@ function globToRegExp(pattern) {
  * @param {Record<string, unknown>} input
  * @param {{workspace: string, approve?: (payload: {command: string}) => Promise<'allow'|'deny'>, signal?: AbortSignal}} ctx
  */
+/** 取第一个存在的参数名：不同模型对 path/file_path、content/contents、old_string 的叫法不一致，宽容兼容。 */
+function pickArg(input, keys) {
+  if (!input || typeof input !== 'object') return undefined;
+  for (const key of keys) {
+    if (input[key] !== undefined && input[key] !== null) return input[key];
+  }
+  return undefined;
+}
+const PATH_KEYS = ['path', 'file_path', 'filePath', 'filename', 'file', 'target_path'];
+
 export async function runTool(name, input, ctx) {
   // 跨对话工具不依赖工作区，必须先于工作区校验处理
   if (name === 'list_threads') {
@@ -511,14 +521,20 @@ export async function runTool(name, input, ctx) {
   }
 
   const workspace = ctx.workspace;
-  if (!workspace || !existsSync(workspace)) return fail('会话未绑定有效工作区');
+  if (!workspace || !existsSync(workspace)) {
+    return fail(
+      workspace
+        ? `工作目录不存在：${workspace}（可能被移动或删除）。请用户在输入框下方点「选择目录」重新绑定后再试。`
+        : '当前会话还没有绑定工作目录，文件与命令工具不可用。请用户在输入框下方点「选择目录」选择项目目录后再试。',
+    );
+  }
 
   switch (name) {
     case 'echo':
       return { ok: true, output: String(input?.text ?? '') };
 
     case 'read_file': {
-      const resolved = safePath(workspace, input?.path);
+      const resolved = safePath(workspace, pickArg(input, PATH_KEYS));
       if (!resolved.ok) return resolved;
       const stat = statSync(resolved.path);
       if (stat.size > READ_LIMIT) return fail(`文件超过 2MiB（${stat.size} 字节），拒绝读取`);
@@ -534,9 +550,9 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'write_file': {
-      const resolved = safePath(workspace, input?.path, { allowMissing: true });
+      const resolved = safePath(workspace, pickArg(input, PATH_KEYS), { allowMissing: true });
       if (!resolved.ok) return resolved;
-      const content = String(input?.content ?? '');
+      const content = String(pickArg(input, ['content', 'contents', 'text', 'body', 'data']) ?? '');
       if (Buffer.byteLength(content) > WRITE_LIMIT) return fail('内容超过 2MiB，拒绝写入');
       if (!parentStaysInside(workspace, resolved.path)) {
         return fail('父目录解析后位于工作区之外（疑似符号链接），拒绝写入');
@@ -562,15 +578,20 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'edit_file': {
-      const resolved = safePath(workspace, input?.path);
+      const resolved = safePath(workspace, pickArg(input, PATH_KEYS));
       if (!resolved.ok) return resolved;
       const before = readFileSync(resolved.path, 'utf8');
-      const oldText = String(input?.old ?? '');
+      const oldText = String(
+        pickArg(input, ['old', 'old_string', 'oldString', 'old_text', 'oldText', 'search', 'find']) ?? '',
+      );
       if (!oldText) return fail('old 不能为空');
       const hits = before.split(oldText).length - 1;
       if (hits === 0) return fail('未找到要替换的原文');
       if (hits > 1) return fail(`原文命中 ${hits} 处，需要更精确的片段`);
-      const after = before.replace(oldText, String(input?.new ?? ''));
+      const after = before.replace(
+        oldText,
+        String(pickArg(input, ['new', 'new_string', 'newString', 'new_text', 'newText', 'replace', 'replacement']) ?? ''),
+      );
       const change = computeChange(before, after, resolved.rel);
       const denied = await checkPermission('edit_file', ctx, {
         command: `edit_file ${resolved.rel}`,
@@ -590,7 +611,7 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'list_dir': {
-      const resolved = safePath(workspace, input?.path ?? '.');
+      const resolved = safePath(workspace, pickArg(input, [...PATH_KEYS, 'dir', 'directory']) ?? '.');
       if (!resolved.ok) return resolved;
       const entries = readdirSync(resolved.path, { withFileTypes: true })
         .filter((entry) => !SKIP_DIRS.has(entry.name))
@@ -600,10 +621,11 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'glob_files': {
+      const globPattern = String(pickArg(input, ['pattern', 'glob', 'query']) ?? '**/*');
       // 先试原生遍历（不读文件内容，且是异步的，不阻塞主进程）
-      const native = await globViaNative(resolve(workspace), String(input?.pattern ?? '**/*'), 200);
+      const native = await globViaNative(resolve(workspace), globPattern, 200);
       if (native) return native;
-      const regex = globToRegExp(String(input?.pattern ?? '**/*'));
+      const regex = globToRegExp(globPattern);
       const files = [];
       walk(resolve(workspace), resolve(workspace), 0, files, 4000);
       const matched = files.filter((file) => regex.test(file)).slice(0, 200);
@@ -615,15 +637,16 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'grep_files': {
+      const grepPattern = String(pickArg(input, ['pattern', 'query', 'regex']) ?? '');
       let regex;
       try {
-        regex = new RegExp(String(input?.pattern ?? ''), 'i');
+        regex = new RegExp(grepPattern, 'i');
       } catch (error) {
         return fail(`正则无效：${String(error)}`);
       }
       const limit = Number(input?.limit ?? 50);
       // 先试原生扫描器；不可用/正则不兼容时静默回落（下方 JS 路径语义完全一致）
-      const native = await grepViaNative(resolve(workspace), String(input?.pattern ?? ''), limit);
+      const native = await grepViaNative(resolve(workspace), grepPattern, limit);
       if (native) return native;
       const files = [];
       walk(resolve(workspace), resolve(workspace), 0, files, 4000);
@@ -653,7 +676,7 @@ export async function runTool(name, input, ctx) {
     }
 
     case 'run_command': {
-      const command = String(input?.command ?? '').trim();
+      const command = String(pickArg(input, ['command', 'cmd']) ?? '').trim();
       if (!command) return fail('命令为空');
       const danger = checkDangerousCommand(command);
       if (danger) return fail(`已拒绝执行：${danger.reason}`);
