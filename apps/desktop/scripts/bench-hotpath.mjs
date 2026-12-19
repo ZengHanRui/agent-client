@@ -4,7 +4,7 @@
  *
  * 用法：node scripts/bench-hotpath.mjs [根目录]
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { workspaceTree } from '../electron/agent/tools.mjs';
@@ -44,6 +44,32 @@ const time = (label, fn, rounds = 3) => {
 
 // 1) 工作区树（文件面板 / 工具层都用）
 time('workspaceTree(3 层)', () => workspaceTree(ROOT, 3, 400).length);
+time('workspaceTree(6 层)', () => workspaceTree(ROOT, 6, 3000).length);
+
+// 1b) 原生 tree（agentscan）：与 JS 输出逐条一致，遍历在子进程里做、不阻塞主进程。
+//     注意这里量的是「含进程启动」的端到端耗时；小目录会因为 ~10ms 启动开销略慢于 JS，
+//     大目录才是持平或更快，真正的收益是主进程不再被 readdirSync 卡住。
+{
+  const { spawnSync } = await import('node:child_process');
+  const bin = join(import.meta.dirname, '..', 'native', 'bin', 'agentscan.exe');
+  if (existsSync(bin)) {
+    for (const [depth, budget] of [
+      [3, 400],
+      [6, 3000],
+    ]) {
+      time(`agentscan tree(${depth} 层)`, () => {
+        const out = spawnSync(
+          bin,
+          ['tree', '--root', ROOT, '--max-depth', String(depth), '--budget', String(budget)],
+          { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 },
+        );
+        return JSON.parse(out.stdout).nodes.length;
+      });
+    }
+  } else {
+    console.log('agentscan 二进制缺失（npm run build:native 可重建），跳过原生 tree 基准');
+  }
+}
 
 // 2) grep：全仓正则扫描
 const files = [];

@@ -40,7 +40,7 @@ import {
   setThreadWorkspace as setAgentWorkspace,
   threadView,
 } from './agent/runtime.mjs';
-import { safePath, setChangeRecorder, setScanBinary, workspaceTree } from './agent/tools.mjs';
+import { safePath, setChangeRecorder, setScanBinary, workspaceTree, workspaceTreeNative } from './agent/tools.mjs';
 import { isAllowedExternalUrl } from './url-guard.mjs';
 import { runBrowserTool, setBrowserEmitter } from './agent/browser.mjs';
 import {
@@ -1038,19 +1038,20 @@ app.whenReady().then(() => {
     return { workspace: thread?.workspace ?? null };
   });
 
-  ipcMain.handle('workspace:tree', (_event, { threadId }) => {
+  ipcMain.handle('workspace:tree', async (_event, { threadId }) => {
     const thread = getAgentThread(String(threadId ?? ''));
     if (!thread?.workspace) return { ok: false, reason: 'no-workspace', tree: [] };
-    const tree = workspaceTree(thread.workspace, 3, 400);
+    // 原生 tree（子进程）优先：主进程不再被同步 readdirSync 卡住；失败回落 JS
+    const tree = (await workspaceTreeNative(thread.workspace, 3, 400)) ?? workspaceTree(thread.workspace, 3, 400);
     if (!tree) return { ok: false, reason: 'missing', tree: [] };
     return { ok: true, workspace: thread.workspace, tree };
   });
 
   // 输入栏 @ 上下文：给一份更深的扁平文件清单，供即时过滤（不把目录塞进搜索结果）
-  ipcMain.handle('workspace:files', (_event, { threadId }) => {
+  ipcMain.handle('workspace:files', async (_event, { threadId }) => {
     const thread = getAgentThread(String(threadId ?? ''));
     if (!thread?.workspace) return { ok: false, reason: 'no-workspace', files: [] };
-    const tree = workspaceTree(thread.workspace, 6, 3000);
+    const tree = (await workspaceTreeNative(thread.workspace, 6, 3000)) ?? workspaceTree(thread.workspace, 6, 3000);
     if (!tree) return { ok: false, reason: 'missing', files: [] };
     return {
       ok: true,

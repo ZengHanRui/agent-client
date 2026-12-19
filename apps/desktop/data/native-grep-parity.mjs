@@ -313,8 +313,54 @@ for (const glob of GLOBS) {
 
 // 未知子命令必须拒绝，避免以后加错分派时静默通过
 {
-  const out = spawnSync(BIN, ['tree', '--root', ROOT, '--pattern', 'x'], { encoding: 'utf8' });
+  const out = spawnSync(BIN, ['frobnicate', '--root', ROOT], { encoding: 'utf8' });
   check('未知子命令退出码 2', out.status === 2, `status=${out.status}`);
+}
+
+// tree 子命令：输出必须与 JS workspaceTree 逐条一致（顺序、深度、截断点都一致）
+{
+  const { workspaceTree } = await import('../electron/agent/tools.mjs');
+  for (const [maxDepth, budget] of [
+    [3, 400],
+    [6, 3000],
+    [1, 50],
+    [0, 100],
+  ]) {
+    const js = workspaceTree(ROOT, maxDepth, budget) ?? [];
+    const out = spawnSync(
+      BIN,
+      ['tree', '--root', ROOT, '--max-depth', String(maxDepth), '--budget', String(budget)],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    let payload = null;
+    try {
+      payload = JSON.parse(String(out.stdout ?? '').trim());
+    } catch {
+      /* 保持 null */
+    }
+    const nodes = payload?.nodes ?? [];
+    const same =
+      js.length === nodes.length &&
+      js.every(
+        (node, index) =>
+          node.path === nodes[index].path &&
+          node.name === nodes[index].name &&
+          node.dir === nodes[index].dir &&
+          node.depth === nodes[index].depth,
+      );
+    check(
+      `tree depth=${maxDepth} budget=${budget} 与 JS 逐条一致（${js.length} 个节点）`,
+      same,
+      same
+        ? ''
+        : `JS ${js.length} / 原生 ${nodes.length}；首处差异：${JSON.stringify(
+            js.find((node, index) => node.path !== nodes[index]?.path) ?? null,
+          )} vs ${JSON.stringify(nodes.find((node, index) => node.path !== js[index]?.path) ?? null)}`,
+    );
+  }
+  // 缺 --root 必须报错退出 2
+  const bad = spawnSync(BIN, ['tree'], { encoding: 'utf8' });
+  check('tree 缺 --root 退出码 2', bad.status === 2, `status=${bad.status}`);
 }
 
 // glob 的 limit 截断：默认 200 条上限，且截断后仍按路径稳定排序

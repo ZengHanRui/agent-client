@@ -735,4 +735,29 @@ export function workspaceTree(workspace, maxDepth = 3, budget = 400) {
   return out;
 }
 
+/**
+ * 原生工作区树（agentscan tree）：与 workspaceTree 输出逐条一致，但遍历在子进程里做。
+ *
+ * 为什么需要：workspaceTree 用的是同步 readdirSync，跑在 Electron 主进程上，
+ * 大目录（depth 6 / budget 3000，比如 node_modules）会把主进程卡住 30-260ms，
+ * 期间所有 IPC 都得排队。走 sidecar 后主进程只等一个 Promise，UI 不卡。
+ * 二进制缺失 / 失败返回 null，调用方回落同步 JS 版本。
+ */
+export async function workspaceTreeNative(workspace, maxDepth = 3, budget = 400) {
+  if (!scanBinary) return null;
+  const root = resolve(workspace);
+  if (!existsSync(root)) return null;
+  const payload = await runScanJson([
+    'tree',
+    '--root',
+    root,
+    '--max-depth',
+    String(maxDepth),
+    '--budget',
+    String(budget),
+  ]);
+  if (!payload || !Array.isArray(payload.nodes)) return null;
+  return payload.nodes;
+}
+
 export { READ_LIMIT, WRITE_LIMIT };

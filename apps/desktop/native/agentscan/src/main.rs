@@ -21,9 +21,11 @@
 //! 用法：
 //!   agentscan grep --root <dir> --pattern <regex> [--limit 50] [--max-files 4000]
 //!   agentscan glob --root <dir> --pattern <glob>  [--limit 200] [--max-files 4000]
+//!   agentscan tree --root <dir> [--max-depth 3] [--budget 400]
 //! 输出：单行 JSON
 //!   grep → { ok, files, hits:[{file,line,text}], elapsedMs }
 //!   glob → { ok, files, matches:["rel/path",…], elapsedMs }
+//!   tree → { ok, nodes:[{path,name,dir,depth}], elapsedMs }
 //!   ／ 出错 { ok:false, error[, fallback:true] }
 //! 调试：AGENTSCAN_DEBUG=1 时把 walk/scan 分段耗时打到 stderr（stdout 永远只有 JSON）。
 
@@ -60,6 +62,8 @@ struct Args {
     pattern: String,
     limit: usize,
     max_files: usize,
+    max_depth: usize,
+    budget: usize,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -67,10 +71,12 @@ fn parse_args() -> Result<Args, String> {
     let mut pattern = None;
     let mut limit: Option<usize> = None;
     let mut max_files = MAX_FILES_DEFAULT;
+    let mut max_depth: usize = 3;
+    let mut budget: usize = 400;
     let mut argv = env::args().skip(1);
     let cmd = argv.next().unwrap_or_default();
-    if cmd != "grep" && cmd != "glob" {
-        return Err(format!("未知子命令：{cmd}（只支持 grep / glob）"));
+    if cmd != "grep" && cmd != "glob" && cmd != "tree" {
+        return Err(format!("未知子命令：{cmd}（只支持 grep / glob / tree）"));
     }
     while let Some(flag) = argv.next() {
         let mut take = |name: &str| argv.next().ok_or_else(|| format!("{name} 缺少取值"));
@@ -89,6 +95,16 @@ fn parse_args() -> Result<Args, String> {
                     .parse()
                     .map_err(|_| "--max-files 需要整数".to_string())?;
             }
+            "--max-depth" => {
+                max_depth = take("--max-depth")?
+                    .parse()
+                    .map_err(|_| "--max-depth 需要整数".to_string())?;
+            }
+            "--budget" => {
+                budget = take("--budget")?
+                    .parse()
+                    .map_err(|_| "--budget 需要整数".to_string())?;
+            }
             other => return Err(format!("未知参数：{other}")),
         }
     }
@@ -96,7 +112,12 @@ fn parse_args() -> Result<Args, String> {
     if !root.is_dir() {
         return Err(format!("根目录不存在：{}", root.display()));
     }
-    let pattern = pattern.ok_or_else(|| "缺少 --pattern".to_string())?;
+    // tree 不需要 --pattern
+    let pattern = if cmd == "tree" {
+        String::new()
+    } else {
+        pattern.ok_or_else(|| "缺少 --pattern".to_string())?
+    };
     // 默认值与 JS 侧对齐：grep 50 条、glob 200 条
     let default_limit = if cmd == "glob" { 200 } else { 50 };
     Ok(Args {
@@ -105,6 +126,8 @@ fn parse_args() -> Result<Args, String> {
         pattern,
         limit: limit.unwrap_or(default_limit).clamp(1, 10_000),
         max_files: max_files.clamp(1, 200_000),
+        max_depth: max_depth.clamp(0, 32),
+        budget: budget.clamp(1, 100_000),
     })
 }
 
@@ -291,6 +314,11 @@ fn main() {
         }
     };
 
+    if args.cmd == "tree" {
+        run_tree(&args, started);
+        return;
+    }
+
     // 遍历是所有子命令的共同前置：并行分层收集 + 排序 + 截断
     let walk_started = Instant::now();
     let mut files = collect_files(&args.root);
@@ -369,6 +397,106 @@ fn main() {
     println!(
         "{{\"ok\":true,\"files\":{},\"hits\":[{}],\"elapsedMs\":{}}}",
         file_count,
+        rendered.join(","),
+        started.elapsed().as_millis()
+    );
+}
+
+/// 树节点：`rel` 用 `/` 分隔（与 JS workspaceTree 输出一致）。
+struct TreeNode {
+    rel: String,
+    name: String,
+    dir: bool,
+    depth: usize,
+}
+
+/// 递归 DFS 收集树节点。
+///
+/// 为什么不做「分层并行 BFS 再重排」：预算（budget）是在 DFS 过程中边遍历边截断的，
+/// BFS 会把整层目录都读一遍才判断够不够数 —— 实测 node_modules 下 d6/b3000
+/// 反而比 JS 慢 40 倍（1358ms vs 33ms）。这里保持与 JS 完全相同的 DFS 先序语义：
+/// 顺序、截断点、结果集合逐条一致，只把「readdir + 拼路径」换成原生代码。
+fn walk_tree(
+    dir: &Path,
+    rel_prefix: &str,
+    depth: usize,
+    max_depth: usize,
+    budget: usize,
+    out: &mut Vec<TreeNode>,
+) {
+    if out.len() >= budget || depth > max_depth {
+        return;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(value) => value,
+        Err(_) => return,
+    };
+    // 与 JS 一致：不排序，按 readdir 原顺序遍历；只跳 SKIP_DIRS，不跳点文件
+    for entry in entries.flatten() {
+        if out.len() >= budget {
+            return;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let is_dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
+        if is_dir && SKIP_DIRS.iter().any(|skip| name == *skip) {
+            continue;
+        }
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel_prefix}/{name}")
+        };
+        let child_path = if is_dir {
+            Some(entry.path())
+        } else {
+            None
+        };
+        out.push(TreeNode {
+            rel: rel.clone(),
+            name,
+            dir: is_dir,
+            depth,
+        });
+        if let Some(child) = child_path {
+            if depth < max_depth {
+                walk_tree(&child, &rel, depth + 1, max_depth, budget, out);
+            }
+        }
+    }
+}
+
+/// `tree` 子命令：把工作区文件树的遍历从主进程同步阻塞里搬出来。
+///
+/// 语义与 JS `workspaceTree(workspace, maxDepth, budget)` 一致：只跳 SKIP_DIRS、
+/// 深度从 0 起、按 DFS 先序输出、总数不超过 budget。
+fn run_tree(args: &Args, started: Instant) {
+    let root = &args.root;
+    let mut nodes: Vec<TreeNode> = Vec::new();
+    walk_tree(root, "", 0, args.max_depth, args.budget, &mut nodes);
+
+    if env::var_os("AGENTSCAN_DEBUG").is_some() {
+        eprintln!(
+            "[agentscan] tree total={}ms nodes={} depth={}",
+            started.elapsed().as_millis(),
+            nodes.len(),
+            args.max_depth
+        );
+    }
+
+    let rendered: Vec<String> = nodes
+        .iter()
+        .map(|node| {
+            format!(
+                "{{\"path\":\"{}\",\"name\":\"{}\",\"dir\":{},\"depth\":{}}}",
+                json_escape(&node.rel),
+                json_escape(&node.name),
+                node.dir,
+                node.depth
+            )
+        })
+        .collect();
+    println!(
+        "{{\"ok\":true,\"nodes\":[{}],\"elapsedMs\":{}}}",
         rendered.join(","),
         started.elapsed().as_millis()
     );
