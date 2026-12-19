@@ -15,6 +15,7 @@ import { TOOL_DEFS, THREAD_TOOL_DEFS, runTool, checkPermission, setThreadBridge 
 import { createThreadBridge } from './thread-bridge.mjs';
 import { BROWSER_TOOL_DEFS, runBrowserTool } from './browser.mjs';
 import { callMcpTool, collectToolDefs } from '../mcp/manager.mjs';
+import { reviveState } from './persist-revive.mjs';
 
 const HISTORY_CHAR_BUDGET = 24000;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -26,7 +27,7 @@ export function initState(userDataDir) {
   statePath = join(userDataDir, 'agent-state.json');
   try {
     const raw = JSON.parse(readFileSync(statePath, 'utf8'));
-    state = { threads: Array.isArray(raw.threads) ? raw.threads : [] };
+    state = { threads: reviveState(Array.isArray(raw.threads) ? raw.threads : []) };
   } catch {
     state = { threads: [] };
   }
@@ -381,6 +382,16 @@ export async function runTurn(input) {
   let failure = null;
   let assistantText = '';
 
+  // 增量落盘：以前只在回合结束 persist()，用户发完消息马上关客户端（或上游在重试/限流）
+  // 这一轮就完全没写进磁盘 —— 重开后新对话是空的，看起来像「对话记录都没了」。
+  let lastPersistAt = 0;
+  const persistSoon = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastPersistAt < 400) return;
+    lastPersistAt = now;
+    persist();
+  };
+
   const pushItem = (item) => {
     items.push(item);
     emit('item/started', { threadId: thread.id, turnId, item: { ...item, status: 'in_progress' } });
@@ -393,8 +404,25 @@ export async function runTurn(input) {
 
   emit('turn/started', { threadId: thread.id, turn: { id: turnId, status: 'in_progress' } });
 
+  // 回合一开始就入列并落盘：status=running、items 用同一个数组引用（后续增量直接可见）
+  const turn = {
+    id: turnId,
+    prompt,
+    status: 'running',
+    startedAt,
+    completedAt: null,
+    usage,
+    items,
+    error: undefined,
+  };
+  // 用户消息作为第一个 item 进回合：重开后 TurnView 靠它渲染用户气泡
+  // （id 与渲染层 ensureTurn 的 `${turnId}_user` 对齐，实时视图不会出现两条）
+  items.push({ id: `${turnId}_user`, type: 'message', role: 'user', text: prompt, status: 'complete' });
+  thread.turns = [...(thread.turns ?? []), turn];
   thread.history = thread.history ?? [];
   thread.history.push({ role: 'user', text: prompt });
+  thread.updatedAt = startedAt;
+  persist();
 
   try {
     // 不设轮次上限：工具链长（例如先检索、再读文件、再跑命令、再改）本来就容易超过 8 轮，
@@ -406,6 +434,8 @@ export async function runTurn(input) {
       const messageId = `${turnId}_m${round}`;
       let reasoningOpen = false;
       let messageOpen = false;
+      let roundText = '';
+      let roundReasoning = '';
 
       const result = await streamChat(
         config,
@@ -421,19 +451,27 @@ export async function runTurn(input) {
         },
         {
           onReasoning: (chunk) => {
+            roundReasoning += chunk;
             if (!reasoningOpen) {
               reasoningOpen = true;
               pushItem({ id: reasoningId, type: 'reasoning', text: '' });
             }
+            const reasoningItem = items.find((entry) => entry.id === reasoningId);
+            if (reasoningItem) reasoningItem.text = roundReasoning;
             emit('item/delta', { threadId: thread.id, turnId, itemId: reasoningId, delta: { text: chunk } });
+            persistSoon();
           },
           onText: (chunk) => {
             assistantText += chunk;
+            roundText += chunk;
             if (!messageOpen) {
               messageOpen = true;
               pushItem({ id: messageId, type: 'message', role: 'assistant', text: '' });
             }
+            const messageItem = items.find((entry) => entry.id === messageId);
+            if (messageItem) messageItem.text = roundText;
             emit('item/delta', { threadId: thread.id, turnId, itemId: messageId, delta: { text: chunk } });
+            persistSoon();
           },
           onRetry: (info) => {
             // 限流/网关抖动时告知用户：界面顶部会有一条提示，避免 7 秒静默
@@ -452,10 +490,13 @@ export async function runTurn(input) {
         },
       );
 
-      if (reasoningOpen) updateItem({ id: reasoningId, type: 'reasoning', status: 'complete' });
-      if (messageOpen) {
-        updateItem({ id: messageId, type: 'message', role: 'assistant', status: 'complete' });
+      if (reasoningOpen) {
+        updateItem({ id: reasoningId, type: 'reasoning', text: roundReasoning, status: 'complete' });
       }
+      if (messageOpen) {
+        updateItem({ id: messageId, type: 'message', role: 'assistant', text: roundText, status: 'complete' });
+      }
+      persistSoon(true);
 
       if (!result.toolCalls.length && !result.text.trim()) {
         // 上游这次什么都没返回（限流被吞、只回了推理、网关卡住）。这不算任务失败：
@@ -584,16 +625,11 @@ export async function runTurn(input) {
   }
 
   const finalMessage = [...items].reverse().find((item) => item.type === 'message');
-  const turn = {
-    id: turnId,
-    prompt,
-    status,
-    startedAt,
-    completedAt: new Date().toISOString(),
-    usage,
-    items,
-    error: failure ?? undefined,
-  };
+  turn.status = status;
+  turn.completedAt = new Date().toISOString();
+  turn.usage = usage;
+  turn.items = items;
+  turn.error = failure ?? undefined;
 
   // 首轮结束后把默认标题换成提问摘要，避免列表里堆满同名「未命名线程」
   if (/未命名线程|新的线程|^新线程$/.test(thread.title ?? '')) {
@@ -601,7 +637,8 @@ export async function runTurn(input) {
     if (summary) thread.title = summary;
   }
 
-  thread.turns = [...(thread.turns ?? []), turn];
+  // 回合开始时已入列：这里原位替换，避免重复 append 出两条同 id 的 turn
+  thread.turns = (thread.turns ?? []).map((entry) => (entry.id === turnId ? turn : entry));
   // 历史只保留最近 200 条，避免 agent-state.json 随使用无限膨胀
   if (thread.history.length > 200) thread.history = thread.history.slice(-200);
   thread.status = 'idle';

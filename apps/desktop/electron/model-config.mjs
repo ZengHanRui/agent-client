@@ -119,13 +119,19 @@ function seal(plain) {
   return { keySealed: Buffer.from(plain, 'utf8').toString('base64'), weak: true };
 }
 
+let lastUnsealError = null;
+
 function unseal(keySealed, weak) {
   if (!keySealed) return null;
   const buffer = Buffer.from(keySealed, 'base64');
   if (weak) return buffer.toString('utf8');
   try {
-    return safeStorage.decryptString(buffer);
-  } catch {
+    const plain = safeStorage.decryptString(buffer);
+    lastUnsealError = null;
+    return plain;
+  } catch (error) {
+    // 解密失败 = 密钥是别的系统账户/别的机器/别的 profile 加密的；记下原因方便排查
+    lastUnsealError = String(error?.message ?? error);
     return null;
   }
 }
@@ -410,6 +416,7 @@ export function publicConfig() {
     activeModelKey: selection ? `${selection.provider.id}|${selection.model}` : '',
     hasKey: Boolean(activeKey),
     keyTail: activeKey ? activeKey.slice(-4) : null,
+    unsealError: lastUnsealError,
     weak: selection?.provider?.weak ?? false,
     encryptionAvailable: encryptionAvailable(),
     reasoningEffort: config.reasoningEffort,
