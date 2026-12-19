@@ -4,7 +4,7 @@
  * 为什么需要：用户会话里 `browser_screenshot` 连续 5 次报
  *   Cannot read properties of undefined (reading 'width')
  * 页面停在 chrome-error://chromewebdata/，Agent 完全看不到画面。
- * 真机复现（data/webview-capture-probe.cjs）确认：webview guest 的 `capturePage()`
+ * 真机复现（scripts/probes/webview-capture-probe.cjs）确认：webview guest 的 `capturePage()`
  * 会随机抛 UnknownVizError（合成器还没产出帧）。这里用假 guest 把新逻辑钉死：
  *   A. CDP 成功 → 直接用 base64 PNG，不碰 capturePage
  *   B. CDP 全失败 → 回落 capturePage 成功

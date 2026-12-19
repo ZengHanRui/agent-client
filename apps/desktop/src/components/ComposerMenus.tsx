@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Plus, Search, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Plus, Search, Settings2,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { cx } from '../lib/utils';
 
@@ -47,9 +49,9 @@ export const EFFORT_OPTIONS = [
  *  - 自动：不弹审批，沙箱照旧
  */
 export const PERMISSION_OPTIONS = [
-  { value: 'plan', label: '计划', hint: '只读' },
-  { value: 'build', label: '构建', hint: '每步确认' },
-  { value: 'auto', label: '自动', hint: '放行' },
+  { value: 'plan', label: '计划', longLabel: '只读计划', hint: '只读' },
+  { value: 'build', label: '构建', longLabel: '需要确认', hint: '每步确认' },
+  { value: 'auto', label: '自动', longLabel: '允许完全访问', hint: '放行' },
 ] as const;
 
 /** 共用的自绘下拉：↑/↓ 移动、Enter 选中、Esc 关闭、点外部关闭。 */
@@ -193,53 +195,16 @@ export function PermissionMenu() {
       dataTrigger="permission-trigger"
       dataMenu="permission-menu"
       dataOption={(value) => `permission-${value}`}
-      trigger={<span>权限 {meta.label}</span>}
+      trigger={
+        <span className="flex items-center gap-1.5">
+          <ShieldCheck size={11} className="shrink-0 text-faint" />
+          <span className="truncate">{meta.longLabel}</span>
+        </span>
+      }
       // 输入栏贴窗口底部，默认向上弹；自动翻转仍会在空间变化时兜底
       align="top"
       className="shrink-0"
     />
-  );
-}
-
-/**
- * 权限档位分段控件。
- *
- * 形态对齐 Claude Code 输入框底部的 Read / Edit / Yolo：三个并排、当前档有底色块，
- * 点一下即时生效（与设置弹窗里的同一项共用 `permissionMode`，两处天然同步）。
- * 比原来的下拉少一次点击，也让「现在是什么档」一直可见。
- */
-export function PermissionSegments() {
-  const config = useAppStore((state) => state.modelConfig);
-  const saveModelConfig = useAppStore((state) => state.saveModelConfig);
-  const current = (config?.permissionMode ?? 'build') as (typeof PERMISSION_OPTIONS)[number]['value'];
-
-  return (
-    <div
-      role="group"
-      aria-label="权限档位"
-      data-permission-segments
-      className="flex h-7 shrink-0 items-center gap-0.5"
-    >
-      {PERMISSION_OPTIONS.map((option) => {
-        const active = option.value === current;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            title={option.hint}
-            aria-pressed={active}
-            data-permission-segment={option.value}
-            onClick={() => void saveModelConfig({ permissionMode: option.value })}
-            className={cx(
-              'h-6 rounded-[6px] px-2 text-xs transition-colors',
-              active ? 'bg-raised text-ink' : 'text-faint hover:bg-raised/50 hover:text-ink',
-            )}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      # package.json 声明了 packageManager: npm@10.8.2，这里固定同一版本
+      - name: Enable npm 10.8.2
+        run: npm install -g npm@10.8.2
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          # CI 只跑纯 Node 检查（--no-gui），不需要 Electron 二进制，省去 ~100MB 下载
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      # cursor-shape-check 需要真实显示器（Electron 截图），ubuntu 无头 runner 上跳过
+      - name: Check
+        run: npm run check -- --no-gui

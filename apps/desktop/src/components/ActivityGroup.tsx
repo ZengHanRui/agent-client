@@ -56,11 +56,36 @@ function StepBody({ item }: { item: AgentItem }) {
     );
   }
   if (item.type !== 'file_change') return null;
+  const diffLines = (item.diff ?? '').split('\n').filter((line) => line.length > 0);
   return (
-    <div className="flex items-center gap-2">
-      <span className="truncate font-mono text-xs text-ink">{item.path}</span>
-      <span className="ml-auto shrink-0 font-mono text-2xs text-ink">+{item.additions}</span>
-      <span className="shrink-0 font-mono text-2xs text-faint">-{item.deletions}</span>
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <span className="truncate font-mono text-xs text-ink">{item.path}</span>
+        <span className="ml-auto shrink-0 font-mono text-2xs text-ink">+{item.additions}</span>
+        <span className="shrink-0 font-mono text-2xs text-faint">-{item.deletions}</span>
+      </div>
+      {/* 文件修改过程：把 unified diff 直接摊在对话里，不再只有一行 +N -M 让人猜改了什么 */}
+      {diffLines.length > 0 && (
+        <pre
+          data-file-diff
+          className="max-h-56 overflow-auto whitespace-pre rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-[10.5px] leading-[1.6]"
+        >
+          {diffLines.map((line, index) => (
+            <div
+              key={index}
+              className={cx(
+                line.startsWith('+') && !line.startsWith('+++')
+                  ? 'bg-ink/5 text-ink'
+                  : line.startsWith('-') && !line.startsWith('---')
+                    ? 'bg-ink/10 text-muted'
+                    : 'text-faint',
+              )}
+            >
+              {line}
+            </div>
+          ))}
+        </pre>
+      )}
     </div>
   );
 }

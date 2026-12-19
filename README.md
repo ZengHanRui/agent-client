@@ -35,6 +35,7 @@
 **界面**
 - 纯黑白双主题（无任何彩色强调色，语法高亮是自定义单色主题）
 - 左栏线程按置顶 / 最近 / 分组三段排列，支持多选批量删除
+- 默认只有一个本地项目（`local`），不再预置三个示例项目；工作目录由输入框下方的「选择目录」绑定
 - 右栏工作台页签：文件 / 侧聊 / 审阅 / 终端 / 浏览器
 - 上下文用量真实 token 计数（未拿到 usage 时按字符估算并标 `≈`）
 
@@ -107,6 +108,7 @@ packages/shared          共享类型
 ```bash
 npm run typecheck && npm run lint && npm run build
 npm run smoke                # 隐藏窗口离屏渲染，真实 UI 全链路断言，不弹窗
+npm run check                # 跨平台统一检查（纯 Node，Windows 也可用；-- --no-gui 跳过截图检查）
 
 # 需要两个终端：先 npm run mock:upstream 与 npm run start:server
 npm run verify:agent && npm run verify:loop && npm run verify:fs
@@ -121,9 +123,14 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 | `node scripts/probe-browser.mjs [exe]` | 浏览器多开、partition 隔离、每个 guest 的真实指纹值（24 项） |
 | `node data/browser-human-fingerprint-check.mjs` | 拟人轨迹/节奏、指纹自洽、会话解析（44 项） |
 | `node data/browser-capture-check.mjs` | 截图链路：CDP 优先、原生回落、双失败可读报错（17 项） |
+| `node data/external-url-guard-check.mjs` | 外部链接白名单：仅 http(s) 交给系统 shell（12 项） |
+| `node --import tsx data/project-switch-check.mjs` | 项目切换：点项目不凭空造会话、删掉的会话不复活（16 项） |
+| `node data/thread-tools.test.mjs` | 跨对话工具：列线程 / 读历史 / 提问 / 重试间隔（本地 mock 上游） |
 | `node scripts/bench-grep.mjs` | JS 串行 / 原生 / 端到端三条路径耗时对比 |
 
-> Windows 上 `verify:all.sh` 不可用（脚本只支持 Linux/macOS/WSL），按上面顺序逐条跑。
+`npm run check`（根目录执行）是跨平台的统一入口：依次跑 `highlight-check`、`cursor-shape-check`、`browser-capture-check`、`browser-human-fingerprint-check`、`external-url-guard-check`、`project-switch-check`（`node --import tsx`）、`thread-tools.test`，逐条打印 `✓/✗`，任一失败即退出码 1；`npm run check -- --no-gui` 跳过需要显示器的 `cursor-shape-check`（CI 用）。
+
+> Windows 上 `verify:all.sh` 不可用（脚本只支持 Linux/macOS/WSL），按上面顺序逐条跑，或直接 `npm run check`。
 
 ---
 

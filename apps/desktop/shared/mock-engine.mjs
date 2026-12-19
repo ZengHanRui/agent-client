@@ -6,24 +6,10 @@
 
 export const PROJECTS = [
   {
-    id: 'agent-client',
-    name: 'agent-client',
-    path: '~/Downloads/AGENT-Client-Web-Source',
+    id: 'local',
+    name: '本地项目',
+    path: '',
     mode: 'local',
-    branch: 'main',
-  },
-  {
-    id: 'codex-shell',
-    name: 'codex-shell',
-    path: '~/work/codex-shell',
-    mode: 'worktree',
-    branch: 'feat/workbench-tabs',
-  },
-  {
-    id: 'handbook',
-    name: 'engineering-handbook',
-    path: '~/work/handbook',
-    mode: 'cloud',
     branch: 'main',
   },
 ];
@@ -31,7 +17,7 @@ export const PROJECTS = [
 export const THREADS = [
   {
     id: 'thr_01J8K3M2QX',
-    projectId: 'agent-client',
+    projectId: 'local',
     title: '桌面端三栏骨架',
     preview: 'Electron 主进程已接 app-server，先跑通事件流',
     mode: 'local',
@@ -44,7 +30,7 @@ export const THREADS = [
   },
   {
     id: 'thr_01J8JZP4RA',
-    projectId: 'agent-client',
+    projectId: 'local',
     title: '设置页密钥迁移到 safeStorage',
     preview: '保留一次性明文迁移，降级路径要写清楚',
     mode: 'local',
@@ -55,7 +41,7 @@ export const THREADS = [
   },
   {
     id: 'thr_01J8JX7T5C',
-    projectId: 'codex-shell',
+    projectId: 'local',
     title: '右侧工作台五标签',
     preview: '文件 / 侧边聊天 / 审阅 / 终端 / 浏览器',
     mode: 'worktree',
@@ -66,7 +52,7 @@ export const THREADS = [
   },
   {
     id: 'thr_01J8HW2N9D',
-    projectId: 'codex-shell',
+    projectId: 'local',
     title: '审查 PR #482：会话重放',
     preview: '重放时不要重复触发工具调用',
     mode: 'worktree',
@@ -77,7 +63,7 @@ export const THREADS = [
   },
   {
     id: 'thr_01J8GK6V1E',
-    projectId: 'handbook',
+    projectId: 'local',
     title: '整理发布说明 v0.4',
     preview: '把权限模型和多 Agent 编排写进同一节',
     mode: 'cloud',
@@ -88,7 +74,7 @@ export const THREADS = [
   },
   {
     id: 'thr_01J8F1Q8BF',
-    projectId: 'agent-client',
+    projectId: 'local',
     title: '把重试策略抽成插件',
     preview: 'retry 作为核心插件挂在 turn 生命周期上',
     mode: 'local',
@@ -146,7 +132,7 @@ export function getThread(threadId) {
   return THREADS.find((thread) => thread.id === threadId) ?? null;
 }
 
-export function createThread({ projectId = 'agent-client', title = '新线程' } = {}) {
+export function createThread({ projectId = 'local', title = '新线程' } = {}) {
   const project = PROJECTS.find((p) => p.id === projectId) ?? PROJECTS[0];
   const thread = {
     id: nextId('thr'),

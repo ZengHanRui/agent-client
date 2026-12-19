@@ -140,6 +140,8 @@ interface AppState {
   togglePin: (threadId: string) => Promise<void>;
   quoteMessage: (text: string, sourceTurnId: string, focus: boolean) => void;
   clearQuote: () => void;
+  /** 清掉顶部错误条（用户点「知道了」或下一次发送时调用） */
+  clearError: () => void;
   setSelectionMode: (on: boolean) => void;
   toggleSelected: (threadId: string) => void;
   renameThread: (threadId: string, title: string) => Promise<void>;
@@ -573,8 +575,20 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     async selectThread(threadId) {
-      // 切换线程时作废上一个线程的审批横幅，避免误点把命令放行到别处
-      set({ activeThreadId: threadId, approval: null });
+      // 切换线程时作废上一个线程的审批横幅，避免误点把命令放行到别处；
+      // 同时把项目高亮对齐到这条线程所属的项目（否则点别的项目的线程，高亮还停在旧项目上）
+      const owner = get().threads.find((thread) => thread.id === threadId);
+      // 只有归属「已知项目」的线程才改项目高亮：历史线程的 projectId（如 'agent-client'）
+      // 已不在项目清单里，把 activeProjectId 设成它会让侧栏一个项目都高亮不出来。
+      const ownerProject = owner?.projectId;
+      const ownerIsKnown = Boolean(
+        ownerProject && get().projects.some((project) => project.id === ownerProject),
+      );
+      set({
+        activeThreadId: threadId,
+        approval: null,
+        ...(ownerIsKnown ? { activeProjectId: ownerProject as string } : {}),
+      });
       void get().loadWorkspace();
       if (get().turns[threadId]) return;
       try {
@@ -598,7 +612,8 @@ export const useAppStore = create<AppState>((set, get) => {
       }
 
       const response = await bridge.request<{ thread: Thread }>('thread/start', {
-        projectId: get().projects[0]?.id,
+        // 新对话落在当前选中的项目下，而不是永远第一个项目
+        projectId: state.activeProjectId ?? state.projects[0]?.id,
         title: '未命名线程',
       });
       // 协议上 app-server 会先发 thread/started 通知、再返回结果，两条路径都会入列表；
@@ -612,8 +627,28 @@ export const useAppStore = create<AppState>((set, get) => {
 
     async send(text, attachments) {
       const prompt = text.trim();
-      const threadId = get().activeThreadId;
-      if (!prompt || !threadId) return;
+      if (!prompt) return;
+      set({ error: null });
+      let threadId = get().activeThreadId;
+      if (!threadId) {
+        // 当前项目还没有对话（切项目不会再预建空线程）：发第一条消息时才建，
+        // 线程落在当前选中的项目下，避免「点了项目 → 输入框发不出去」的死路。
+        try {
+          const created = await bridge.request<{ thread: Thread }>('thread/start', {
+            projectId: get().activeProjectId ?? get().projects[0]?.id,
+            title: '未命名线程',
+          });
+          set((state) => ({
+            threads: [created.thread, ...state.threads.filter((t) => t.id !== created.thread.id)],
+            activeThreadId: created.thread.id,
+            turns: { ...state.turns, [created.thread.id]: [] },
+          }));
+          threadId = created.thread.id;
+        } catch (error) {
+          set({ error: error instanceof Error ? error.message : String(error) });
+          return;
+        }
+      }
       pendingPrompts.set(threadId, prompt);
       try {
         const response = await bridge.request<{ turn: { id: string } }>('turn/start', {
@@ -829,7 +864,17 @@ export const useAppStore = create<AppState>((set, get) => {
       const turns = { ...get().turns };
       for (const id of ids) delete turns[id];
       const active = get().activeThreadId;
-      const nextActive = active && ids.includes(active) ? (remaining[0]?.id ?? null) : active;
+      // 删掉当前会话后，优先留在同一个项目里选下一条。
+      // 原来直接取 remaining[0]，那是全量列表的第一条——侧栏现在按项目过滤，
+      // 一跳就跳到别的项目去了（删 handbook 的最后一条，界面瞬间变成 agent-client 的列表）。
+      const activeProject = get().activeProjectId;
+      let nextActive = active;
+      if (active && ids.includes(active)) {
+        // 只在「同一个项目」里找下一条；历史线程（projectId 不在项目清单里）不算，
+        // 否则删掉当前项目最后一条会顺手把高亮跳到别的项目去。
+        const sameProject = remaining.filter((thread) => thread.projectId === activeProject);
+        nextActive = sameProject[0]?.id ?? null;
+      }
 
       set({
         threads: remaining,
@@ -1083,19 +1128,28 @@ export const useAppStore = create<AppState>((set, get) => {
         });
       }
     },
+    clearError() {
+      set({ error: null });
+    },
     clearSide() {
       set({ sideMessages: [], sideError: null, sideStreaming: false });
     },
     async selectProject(projectId, path) {
-      // 点项目 = 真的切到那个项目的对话。
-      // 之前只改高亮 + 一条提示，用户点了觉得「没反应」——尤其刚新建对话之后，
-      // 点项目根本换不过来。现在的语义：
+      // 点项目 = 切到那个项目的对话。语义只有两条：
       //   1. 该项目下有对话 → 切到最近的一条（工作区跟着那条对话走）；
-      //   2. 没有对话 → 新建一条并绑定项目目录，用户马上能开工。
+      //   2. 没有对话 → **只切高亮，不新建**。项目还没有对话是事实，不该由「点一下项目」
+      //      偷偷造一条空线程出来——否则每切一次项目列表就多一条「未命名线程」，
+      //      删掉后再切回来又冒一条，看起来像删除没生效。
+      //      （想开工就按「+」新建，新对话会落在当前选中的项目下。）
       set({ activeProjectId: projectId });
       const state = get();
+      // 候选集必须和侧栏用同一条规则（含 projectId 不在项目清单里的历史线程），
+      // 否则会出现「侧栏显示 6 条、点项目却提示还没有对话」的自相矛盾。
+      const knownProjectIds = new Set(state.projects.map((project) => project.id));
       const candidates = state.threads
-        .filter((thread) => thread.projectId === projectId)
+        .filter(
+          (thread) => thread.projectId === projectId || !knownProjectIds.has(thread.projectId),
+        )
         .sort((a, b) => (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0));
       const target = candidates[0];
 
@@ -1105,28 +1159,17 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
 
-      const response = await bridge.request<{ thread: Thread }>('thread/start', {
-        projectId,
-        title: '未命名线程',
+      // 项目下没有对话：清掉当前线程，避免界面继续显示上一个项目的对话。
+      // path 只用来提示「这个项目目录在哪」，不在这里绑定——没有线程可绑。
+      // 用一条 notice 明确告诉用户「点了确实有反应，只是这里还空着」，不然又会像没反应。
+      const projectName = state.projects.find((item) => item.id === projectId)?.name ?? projectId;
+      set({
+        activeThreadId: null,
+        workspacePath: path || null,
+        workspaceTree: [],
+        workspaceError: null,
+        notice: `「${projectName}」下还没有对话，点左上角「＋」新建一条`,
       });
-      set((prev) => ({
-        threads: [response.thread, ...prev.threads.filter((t) => t.id !== response.thread.id)],
-        activeThreadId: response.thread.id,
-        turns: { ...prev.turns, [response.thread.id]: [] },
-        notice: null,
-      }));
-
-      if (!path) {
-        set({ workspacePath: null });
-        return;
-      }
-      const bound = await bridge.workspace.set(response.thread.id, path);
-      if (bound.ok && bound.path) {
-        set({ workspacePath: bound.path });
-        await get().loadWorkspace();
-      } else {
-        set({ notice: `项目目录不可用：${path}（可点「选择目录」手动绑定）` });
-      }
     },
     async pickWorkspace() {
       const result = await bridge.workspace.pick(get().activeThreadId ?? undefined);

@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { ModeDot } from './ModeBadge';
 import { cx } from '../lib/utils';
+import { filterThreadsByProject } from '../lib/threadFilter';
 import type { Thread } from '../types';
 
 interface DragHandlers {
@@ -55,6 +56,7 @@ function ThreadRow({ thread, drag }: { thread: Thread; drag: DragHandlers }) {
   return (
     <div
       data-thread-id={thread.id}
+      data-thread-project={thread.projectId}
       data-thread-active={active && !selectionMode ? 'true' : 'false'}
       data-thread-dragging={dragging ? 'true' : 'false'}
       data-thread-drop-before={dropBefore ? 'true' : 'false'}
@@ -262,6 +264,7 @@ export function Sidebar() {
   const pickWorkspace = useAppStore((state) => state.pickWorkspace);
   const selectProject = useAppStore((state) => state.selectProject);
   const storeActiveProjectId = useAppStore((state) => state.activeProjectId);
+  const workspacePath = useAppStore((state) => state.workspacePath);
   const selectionMode = useAppStore((state) => state.selectionMode);
   const selectedIds = useAppStore((state) => state.selectedThreadIds);
   const setSelectionMode = useAppStore((state) => state.setSelectionMode);
@@ -277,10 +280,15 @@ export function Sidebar() {
   const newThread = useAppStore((state) => state.newThread);
 
   const trimmed = query.trim().toLowerCase();
+  const activeThread = threads.find((thread) => thread.id === activeThreadId);
+  const activeProjectId = storeActiveProjectId ?? activeThread?.projectId ?? projects[0]?.id;
+  // 只显示当前项目下的会话（顶部项目切换器已移除，这里是唯一入口）。
+  // 过滤规则（含历史线程兜底）见 lib/threadFilter.ts，有独立回归。
+  const scopedThreads = filterThreadsByProject(threads, projects, activeProjectId);
   // 顺序以 store 的数组为准（用户拖拽与「最近活动」都写在这个数组里），这里不再重排
   const visibleThreads = trimmed
-    ? threads.filter((thread) => thread.title.toLowerCase().includes(trimmed))
-    : threads;
+    ? scopedThreads.filter((thread) => thread.title.toLowerCase().includes(trimmed))
+    : scopedThreads;
 
   const now = Date.now();
   const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -306,9 +314,6 @@ export function Sidebar() {
     { key: 'recent', label: '最近', items: recent },
     { key: 'grouped', label: '分组', items: older },
   ].filter((section) => section.items.length > 0);
-
-  const activeThread = threads.find((thread) => thread.id === activeThreadId);
-  const activeProjectId = storeActiveProjectId ?? activeThread?.projectId ?? projects[0]?.id;
 
   const drag: DragHandlers = {
     draggingId,
@@ -366,42 +371,74 @@ export function Sidebar() {
       </div>
 
       <div className="px-3 pb-1">
-        <div className="flex items-center justify-between px-1 pb-0.5">
-          <span className="text-2xs uppercase tracking-[0.14em] text-faint">项目</span>
-          <button
-            type="button"
-            onClick={() => void pickWorkspace()}
-            aria-label="绑定当前会话的项目目录"
-            title="选择目录（绑定到当前会话）"
-            className="grid h-5 w-5 place-items-center rounded text-faint transition-colors hover:bg-raised hover:text-ink"
-          >
-            <FolderOpen size={11} />
-          </button>
-        </div>
-        {projects.map((project) => {
-          const current = project.id === activeProjectId;
-          return (
+        {projects.length === 1 ? (
+          /* 只有一个默认项目：不再显示「项目」标题 + 单选行，收成一行目录状态 */
+          <div className="flex items-center gap-1.5 px-1 py-0.5" data-single-project>
             <button
-              key={project.id}
               type="button"
-              data-project-id={project.id}
-              data-project-active={current ? 'true' : 'false'}
-              onClick={() => void selectProject(project.id, project.path)}
-              title={project.path}
-              className={cx(
-                'flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-raised',
-                current ? 'text-ink' : 'text-muted',
-              )}
+              data-project-id={projects[0].id}
+              data-project-active="true"
+              onClick={() => void selectProject(projects[0].id, projects[0].path)}
+              title={workspacePath ?? '还没有绑定目录'}
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-1 text-left text-muted transition-colors hover:bg-raised hover:text-ink"
             >
-              <Folder size={12} className={current ? 'text-ink' : 'text-faint'} />
-              <span className="min-w-0 flex-1 truncate text-xs">{project.name}</span>
-              {/* 原来这里是 ModeDot 圆点，看起来像单选按钮；改成小号文字，语义更明确 */}
-              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
-                {project.mode}
+              <Folder size={12} className="shrink-0 text-faint" />
+              <span className="min-w-0 flex-1 truncate text-xs">
+                {workspacePath
+                  ? workspacePath.split(/[\\/]/).filter(Boolean).pop()
+                  : projects[0].name}
               </span>
             </button>
-          );
-        })}
+            <button
+              type="button"
+              data-single-project-pick
+              onClick={() => void pickWorkspace()}
+              aria-label="选择目录"
+              title="选择目录（绑定到当前会话）"
+              className="grid h-5 w-5 shrink-0 place-items-center rounded text-faint transition-colors hover:bg-raised hover:text-ink"
+            >
+              <FolderOpen size={11} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between px-1 pb-0.5">
+              <span className="text-2xs uppercase tracking-[0.14em] text-faint">项目</span>
+              <button
+                type="button"
+                onClick={() => void pickWorkspace()}
+                aria-label="绑定当前会话的项目目录"
+                title="选择目录（绑定到当前会话）"
+                className="grid h-5 w-5 place-items-center rounded text-faint transition-colors hover:bg-raised hover:text-ink"
+              >
+                <FolderOpen size={11} />
+              </button>
+            </div>
+            {projects.map((project) => {
+              const current = project.id === activeProjectId;
+              return (
+                <button
+                  key={project.id}
+                  type="button"
+                  data-project-id={project.id}
+                  data-project-active={current ? 'true' : 'false'}
+                  onClick={() => void selectProject(project.id, project.path)}
+                  title={project.path}
+                  className={cx(
+                    'flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-raised',
+                    current ? 'text-ink' : 'text-muted',
+                  )}
+                >
+                  <Folder size={12} className={current ? 'text-ink' : 'text-faint'} />
+                  <span className="min-w-0 flex-1 truncate text-xs">{project.name}</span>
+                  <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.08em] text-faint">
+                    {project.mode}
+                  </span>
+                </button>
+              );
+            })}
+          </>
+        )}
       </div>
 
       <div className="mt-1 border-t border-line/60 px-3 pb-1 pt-1.5">
@@ -451,6 +488,11 @@ export function Sidebar() {
             </div>
           </div>
         ))}
+        {sections.length === 0 && (
+          <div className="px-3 pb-1 pt-6 text-center text-2xs text-faint" data-thread-empty>
+            {trimmed ? '没有匹配的会话' : '当前项目下还没有会话'}
+          </div>
+        )}
         {/* 末尾投放区：把对话拖到列表最下方 = 移到末尾 */}
         <div
           data-thread-drop-end

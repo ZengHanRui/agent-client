@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, CornerUpLeft, FileText, Folder, ImagePlus, Paperclip, Plus, Square, X } from 'lucide-react';
 import { bridge } from '../lib/bridge';
 import { useAppStore } from '../store/useAppStore';
-import { EffortMenu, ModelMenu, PermissionSegments } from './ComposerMenus';
+import { EffortMenu, ModelMenu, OptionMenu, PermissionMenu } from './ComposerMenus';
 import { cx, estimateTokens, formatTokens } from '../lib/utils';
 import type { ImageAttachment, Turn, WorkbenchTab } from '../types';
 
@@ -300,26 +300,8 @@ export function Composer() {
   return (
     <div className="shrink-0 bg-canvas px-4 pb-3 pt-2">
       <div className="mx-auto w-full max-w-[760px]">
-        {/* 信息条：目录 + 上下文用量。放在输入框外面，与框同宽，这是参考图里的那两颗胶囊 */}
+        {/* 顶部只留上下文用量 + 运行态；目录选择移到输入框下方（对齐参考图底部那一排） */}
         <div className="mb-1.5 flex items-center gap-1.5">
-          <button
-            type="button"
-            data-composer-workspace
-            title={workspacePath ?? '还没有绑定工作区，点击选择目录'}
-            onClick={() => {
-              if (!workspacePath) {
-                void pickWorkspace();
-                return;
-              }
-              setPanelOpen(true);
-              setTab('files');
-            }}
-            className="flex h-7 max-w-[220px] shrink-0 items-center gap-1.5 rounded-[8px] border border-line bg-panel px-2 text-xs text-muted transition-colors hover:border-ink/25 hover:text-ink"
-          >
-            <Folder size={11} className="shrink-0 text-faint" />
-            <span className="truncate">{workspaceName ?? '选择目录'}</span>
-          </button>
-
           <span
             data-context-chip
             title={`${usage ? '上游返回的真实用量' : '按上下文粗估'}：${usedTokens} tokens / ${contextWindow}`}
@@ -585,9 +567,8 @@ export function Composer() {
             )}
           </div>
 
-          {/* 工具行：档位分段 + 附件，右侧是模型与思考强度（参考图底部那一排） */}
+          {/* 工具行：附件 + 右侧模型与思考强度 */}
           <div className="flex items-center gap-1 px-2 pb-1.5 pt-1">
-            <PermissionSegments />
             <div className="relative" ref={plusRef}>
               <button
                 type="button"
@@ -645,6 +626,37 @@ export function Composer() {
             <ModelMenu />
             <EffortMenu />
           </div>
+        </div>
+
+        {/* 底部一排：目录选择 + 权限档位，形态对齐参考图（纯文字 + 图标 + 下拉箭头，无边框胶囊） */}
+        <div className="mt-1.5 flex items-center gap-2 px-0.5" data-composer-footer>
+          <OptionMenu
+            value={workspacePath ? 'files' : 'pick'}
+            options={[
+              { value: 'pick', label: '选择目录…', hint: '' },
+              ...(workspacePath ? [{ value: 'files', label: '在工作台查看文件', hint: '' }] : []),
+            ]}
+            onSelect={(next) => {
+              if (next === 'pick') {
+                void pickWorkspace();
+                return;
+              }
+              setPanelOpen(true);
+              setTab('files');
+            }}
+            dataTrigger="workspace-trigger"
+            dataMenu="workspace-menu"
+            dataOption={(value) => `workspace-${value}`}
+            trigger={
+              <span className="flex items-center gap-1.5" data-composer-workspace>
+                <Folder size={11} className="shrink-0 text-faint" />
+                <span className="max-w-[200px] truncate">{workspaceName ?? '选择目录'}</span>
+              </span>
+            }
+            align="top"
+            className="shrink-0"
+          />
+          <PermissionMenu />
         </div>
 
         {/* 提示只在没输入时露面，开始打字就淡出，不占视觉 */}

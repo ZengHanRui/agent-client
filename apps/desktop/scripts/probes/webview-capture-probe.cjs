@@ -9,7 +9,7 @@
  *   场景 C：guest 连接被拒 + 元素 visibility:hidden（对应「非当前窗口」）
  *   场景 D：guest 被 display:none 后
  *
- * 用法：node data/webview-capture-probe.cjs
+ * 用法：node scripts/probes/webview-capture-probe.cjs
  */
 const { app, BrowserWindow, webContents } = require('electron');
 const { mkdtempSync } = require('node:fs');

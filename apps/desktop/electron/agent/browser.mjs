@@ -714,14 +714,37 @@ export async function runBrowserTool(name, input = {}, ctx = {}) {
     const guest = await ensureGuest(session.id, 12000);
     if (!guest) return fail(`「${session.label}」的页面还没挂载，请先在界面上打开浏览器页签`);
     const target = url.split('#')[0];
+    const beforeUrl = guest.getURL();
     const deadline = Date.now() + 15000;
+    let navigated = false;
     while (Date.now() < deadline) {
       const current = guest.getURL();
-      if (current && current !== 'about:blank' && current.startsWith(target.slice(0, 48))) break;
+      // 停在加载失败页就别再等了：这已经是一个确定的失败结果，不是「还没加载完」
+      if (/^chrome-error:\/\//.test(current)) break;
+      if (
+        current &&
+        current !== 'about:blank' &&
+        (current.startsWith(target.slice(0, 48)) || (beforeUrl && current !== beforeUrl))
+      ) {
+        navigated = true;
+        break;
+      }
       await sleep(150);
     }
     const finalUrl = guest.getURL() || url;
     updateSession(session.id, { url: finalUrl, title: guest.getTitle() });
+    // 以前不管成没成功都返回「已打开」，模型会以为页面已经就位，接着截图/找元素全落空。
+    if (/^chrome-error:\/\//.test(finalUrl)) {
+      return fail(
+        `导航到 ${url} 失败：页面停在浏览器加载失败页（${finalUrl}）。` +
+          '常见原因：离线、被墙、DNS/证书错误或端口不通；换一个能访问的地址再试。',
+      );
+    }
+    if (!navigated) {
+      return fail(
+        `导航未完成：目标是 ${url}，但页面仍停在 ${finalUrl || 'about:blank'}（15 秒内没跳过去，可能加载超时或被拦截）。`,
+      );
+    }
     return ok(`已在「${session.label}」打开 ${finalUrl}`);
   }
 

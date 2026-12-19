@@ -6,7 +6,7 @@
  * 且页面停在 chrome-error://chromewebdata/。这里用最小 Electron 场景确认
  * 到底是「Electron 的 capturePage 在错误页上失败」还是「我们自己的代码读错了对象」。
  *
- * 用法：node data/capture-error-probe.cjs
+ * 用法：node scripts/probes/capture-error-probe.cjs
  */
 const { app, BrowserWindow } = require('electron');
 const { mkdtempSync } = require('node:fs');

@@ -249,9 +249,8 @@ export function ChatPane() {
   const error = useAppStore((state) => state.error);
   const approval = useAppStore((state) => state.approval);
   const respondApproval = useAppStore((state) => state.respondApproval);
-  const workspacePath = useAppStore((state) => state.workspacePath);
-  const pickWorkspace = useAppStore((state) => state.pickWorkspace);
   const notice = useAppStore((state) => state.notice);
+  const clearError = useAppStore((state) => state.clearError);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const turns = useMemo(
@@ -285,15 +284,22 @@ export function ChatPane() {
         )}
       </div>
 
-      {!workspacePath && (
-        <div className="mx-auto mb-2 flex w-full max-w-[760px] items-center gap-2 rounded-card border border-line bg-panel px-3 py-2 text-xs text-muted" data-no-workspace>
-          <span className="min-w-0 flex-1 truncate">还没有绑定项目目录，读写文件与命令工具不可用。</span>
+      {/* 错误必须看得见：以前 error 只在 connection==='error' 时显示，
+          发送失败（线程不存在 / 没有可用模型 / 该线程已有回合在执行）全被吞掉，
+          用户看到的只是「打字回车没反应」。 */}
+      {error && connection !== 'error' && (
+        <div
+          className="mx-auto mb-2 flex w-full max-w-[760px] items-start gap-2 rounded-card border border-ink/30 bg-panel px-3 py-2 text-xs text-ink"
+          data-error-banner
+        >
+          <span className="min-w-0 flex-1 break-words">出错了：{error}</span>
           <button
             type="button"
-            onClick={() => void pickWorkspace()}
-            className="shrink-0 rounded-md border border-line bg-canvas px-2 py-1 text-2xs text-ink transition-colors hover:border-ink/40"
+            data-error-dismiss
+            onClick={() => clearError()}
+            className="shrink-0 rounded-md border border-line px-2 py-0.5 text-2xs text-muted transition-colors hover:border-ink/30 hover:text-ink"
           >
-            选择目录
+            知道了
           </button>
         </div>
       )}

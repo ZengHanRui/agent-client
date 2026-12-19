@@ -1,7 +1,4 @@
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
-  Check,
-  ChevronDown,
   GitBranch,
   Maximize2,
   Minus,
@@ -66,53 +63,6 @@ function TokenMeter() {
   );
 }
 
-function ProjectSwitcher() {
-  const projects = useAppStore((state) => state.projects);
-  const activeThreadId = useAppStore((state) => state.activeThreadId);
-  const threads = useAppStore((state) => state.threads);
-  const active = threads.find((thread) => thread.id === activeThreadId);
-  const project = projects.find((entry) => entry.id === active?.projectId) ?? projects[0];
-
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <button
-          className="app-no-drag group flex h-8 max-w-[220px] items-center gap-1.5 rounded-lg px-2 text-base font-medium text-ink transition-colors hover:bg-raised"
-          data-titlebar-project
-        >
-          <span className="truncate">{project?.name ?? '未选择项目'}</span>
-          <ChevronDown
-            size={12}
-            strokeWidth={2.2}
-            className="shrink-0 text-faint transition-colors group-hover:text-muted"
-          />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          sideOffset={6}
-          className="z-50 w-72 rounded-panel border border-line bg-panel p-1 shadow-panel"
-        >
-          <div className="px-2 py-1.5 text-2xs uppercase tracking-[0.14em] text-faint">项目</div>
-          {projects.map((entry) => (
-            <DropdownMenu.Item
-              key={entry.id}
-              className="flex cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm text-ink outline-none data-[highlighted]:bg-raised"
-            >
-              <SquareTerminal size={14} className="text-muted" />
-              <span className="flex-1 truncate">{entry.name}</span>
-              {entry.id === project?.id && <Check size={13} className="text-accent" />}
-            </DropdownMenu.Item>
-          ))}
-          <DropdownMenu.Separator className="my-1 h-px bg-line" />
-          <div className="truncate px-2 py-1 font-mono text-2xs text-faint">{project?.path}</div>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
-}
-
 export function TitleBar() {
   const threads = useAppStore((state) => state.threads);
   const activeThreadId = useAppStore((state) => state.activeThreadId);
@@ -155,7 +105,7 @@ export function TitleBar() {
 
   return (
     <header className="app-drag flex h-12 shrink-0 select-none items-center gap-2 border-b border-line bg-panel pl-3 pr-2">
-      {/* 左：品牌 + 项目 + 分支。三层信息用字号和颜色分层，不靠分隔块堆砌 */}
+      {/* 左：品牌 + 分支（项目切换只在侧栏，顶部不再重复一个入口） */}
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <div
           className="app-no-drag grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-accent text-canvas"
@@ -163,7 +113,6 @@ export function TitleBar() {
         >
           <SquareTerminal size={15} strokeWidth={2.2} />
         </div>
-        <ProjectSwitcher />
         <Hairline className="mx-0.5" />
         <span
           className="hidden h-[22px] shrink-0 items-center gap-1 rounded-[6px] border border-line bg-raised/40 px-2 font-mono text-[10px] text-faint xl:flex"

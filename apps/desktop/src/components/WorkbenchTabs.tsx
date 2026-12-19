@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   FileCode2,
   FileDiff,
@@ -28,6 +30,26 @@ function FilesTab() {
   const tree = useAppStore((state) => state.workspaceTree);
   const workspaceError = useAppStore((state) => state.workspaceError);
   const pickWorkspace = useAppStore((state) => state.pickWorkspace);
+  // 折叠态：记录被折叠的目录路径，其下所有节点不渲染（子目录折叠时保留自身状态）
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const toggleCollapsed = useCallback((path: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+  // 换目录后旧路径的折叠记录没有意义，清掉避免「换到另一个项目后目录默认全是折的」
+  useEffect(() => {
+    setCollapsed(new Set());
+  }, [workspacePath]);
+  const visibleRows = tree.filter((node) => {
+    for (const dir of collapsed) {
+      if (node.path.startsWith(dir.endsWith('/') ? dir : dir + '/')) return false;
+    }
+    return true;
+  });
 
   if (!workspacePath) {
     return (
@@ -60,22 +82,56 @@ function FilesTab() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2 font-mono text-xs">
         {tree.length === 0 && <p className="px-2 py-1 text-2xs text-faint">（空目录）</p>}
-        {tree.map((node) => (
-          <div
-            key={node.path}
-            data-workspace-node={node.path}
-            className="flex items-center gap-1.5 rounded px-1.5 py-[3px] text-muted hover:bg-raised"
-            style={{ paddingLeft: 6 + node.depth * 12 }}
-            title={node.path}
-          >
-            {node.dir ? (
-              <Folder size={12} className="shrink-0 text-faint" />
-            ) : (
-              <FileCode2 size={12} className="shrink-0 text-faint" />
-            )}
-            <span className="truncate">{node.name}</span>
-          </div>
-        ))}
+        {visibleRows.map((node) => {
+          const isCollapsed = collapsed.has(node.path);
+          return (
+            <div
+              key={node.path}
+              data-workspace-node={node.path}
+              data-workspace-dir={node.dir ? 'true' : 'false'}
+              data-workspace-collapsed={node.dir ? (isCollapsed ? 'true' : 'false') : undefined}
+              role={node.dir ? 'button' : undefined}
+              tabIndex={node.dir ? 0 : undefined}
+              onClick={node.dir ? () => toggleCollapsed(node.path) : undefined}
+              onKeyDown={
+                node.dir
+                  ? (event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        toggleCollapsed(node.path);
+                      }
+                    }
+                  : undefined
+              }
+              className={cx(
+                'flex items-center gap-1.5 rounded px-1.5 py-[3px] text-muted hover:bg-raised',
+                node.dir && 'cursor-pointer select-none',
+              )}
+              style={{ paddingLeft: 6 + node.depth * 12 }}
+              title={node.path}
+            >
+              {node.dir ? (
+                isCollapsed ? (
+                  <ChevronRight size={11} className="shrink-0 text-faint" />
+                ) : (
+                  <ChevronDown size={11} className="shrink-0 text-faint" />
+                )
+              ) : (
+                <span className="w-[11px] shrink-0" aria-hidden />
+              )}
+              {node.dir ? (
+                isCollapsed ? (
+                  <Folder size={12} className="shrink-0 text-faint" />
+                ) : (
+                  <FolderOpen size={12} className="shrink-0 text-faint" />
+                )
+              ) : (
+                <FileCode2 size={12} className="shrink-0 text-faint" />
+              )}
+              <span className="truncate">{node.name}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

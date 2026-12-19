@@ -38,6 +38,7 @@
     "verify:team": "node scripts/verify-team.mjs",
     "verify:research": "node --import tsx scripts/verify-research.mjs",
     "verify:all": "bash scripts/verify-all.sh",
+    "check": "node scripts/check.mjs",
     "test": "bash scripts/verify-all.sh",
     "deps:restore": "node scripts/restore-deps.mjs",
     "deps:check": "node scripts/restore-deps.mjs --check",

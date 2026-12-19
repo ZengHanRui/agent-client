@@ -21,6 +21,106 @@ import { monoDark, monoLight } from '../lib/monoTheme';
  */
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 
+/**
+ * 常用语言 → 按需加载器。
+ *
+ * 只把 5 种最常用的语言随主包注册（启动零成本），其余语言首次用到时再动态 import，
+ * 每个语言一个独立小 chunk —— 这样「全语言高亮」不会把 11 MB 的语言包全部塞进首屏。
+ */
+const LANG_LOADERS: Record<string, () => Promise<{ default: unknown }>> = {
+  python: () => import('shiki/langs/python.mjs'),
+  javascript: () => import('shiki/langs/javascript.mjs'),
+  jsx: () => import('shiki/langs/jsx.mjs'),
+  markdown: () => import('shiki/langs/markdown.mjs'),
+  yaml: () => import('shiki/langs/yaml.mjs'),
+  toml: () => import('shiki/langs/toml.mjs'),
+  html: () => import('shiki/langs/html.mjs'),
+  css: () => import('shiki/langs/css.mjs'),
+  scss: () => import('shiki/langs/scss.mjs'),
+  less: () => import('shiki/langs/less.mjs'),
+  sql: () => import('shiki/langs/sql.mjs'),
+  rust: () => import('shiki/langs/rust.mjs'),
+  go: () => import('shiki/langs/go.mjs'),
+  java: () => import('shiki/langs/java.mjs'),
+  kotlin: () => import('shiki/langs/kotlin.mjs'),
+  c: () => import('shiki/langs/c.mjs'),
+  cpp: () => import('shiki/langs/cpp.mjs'),
+  csharp: () => import('shiki/langs/csharp.mjs'),
+  php: () => import('shiki/langs/php.mjs'),
+  ruby: () => import('shiki/langs/ruby.mjs'),
+  swift: () => import('shiki/langs/swift.mjs'),
+  dart: () => import('shiki/langs/dart.mjs'),
+  lua: () => import('shiki/langs/lua.mjs'),
+  perl: () => import('shiki/langs/perl.mjs'),
+  r: () => import('shiki/langs/r.mjs'),
+  scala: () => import('shiki/langs/scala.mjs'),
+  dockerfile: () => import('shiki/langs/dockerfile.mjs'),
+  ini: () => import('shiki/langs/ini.mjs'),
+  makefile: () => import('shiki/langs/makefile.mjs'),
+  proto: () => import('shiki/langs/proto.mjs'),
+  graphql: () => import('shiki/langs/graphql.mjs'),
+  vue: () => import('shiki/langs/vue.mjs'),
+  svelte: () => import('shiki/langs/svelte.mjs'),
+  hcl: () => import('shiki/langs/hcl.mjs'),
+  nginx: () => import('shiki/langs/nginx.mjs'),
+  bat: () => import('shiki/langs/bat.mjs'),
+  objc: () => import('shiki/langs/objc.mjs'),
+  elixir: () => import('shiki/langs/elixir.mjs'),
+  erlang: () => import('shiki/langs/erlang.mjs'),
+  haskell: () => import('shiki/langs/haskell.mjs'),
+  zig: () => import('shiki/langs/zig.mjs'),
+  nim: () => import('shiki/langs/nim.mjs'),
+  julia: () => import('shiki/langs/julia.mjs'),
+  groovy: () => import('shiki/langs/groovy.mjs'),
+  clojure: () => import('shiki/langs/clojure.mjs'),
+  latex: () => import('shiki/langs/latex.mjs'),
+  cmake: () => import('shiki/langs/cmake.mjs'),
+  asm: () => import('shiki/langs/asm.mjs'),
+  vb: () => import('shiki/langs/vb.mjs'),
+  matlab: () => import('shiki/langs/matlab.mjs'),
+  solidity: () => import('shiki/langs/solidity.mjs'),
+  shellscript: () => import('shiki/langs/shellscript.mjs'),
+  shell: () => import('shiki/langs/shell.mjs'),
+  xml: () => import('shiki/langs/xml.mjs'),
+  jsonc: () => import('shiki/langs/jsonc.mjs'),
+  prisma: () => import('shiki/langs/prisma.mjs'),
+  astro: () => import('shiki/langs/astro.mjs'),
+  regex: () => import('shiki/langs/regex.mjs'),
+  ocaml: () => import('shiki/langs/ocaml.mjs'),
+  fsharp: () => import('shiki/langs/fsharp.mjs'),
+};
+
+/** 常见别名/扩展名写法归一化到 shiki 语言 id。 */
+const LANG_ALIAS: Record<string, string> = {
+  py: 'python',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  ts: 'typescript',
+  sh: 'bash',
+  zsh: 'bash',
+  yml: 'yaml',
+  md: 'markdown',
+  'c++': 'cpp',
+  cc: 'cpp',
+  hpp: 'cpp',
+  cs: 'csharp',
+  rs: 'rust',
+  golang: 'go',
+  rb: 'ruby',
+  kt: 'kotlin',
+  ps1: 'shell',
+  cmd: 'bat',
+  conf: 'ini',
+  cfg: 'ini',
+  yaml: 'yaml',
+  json5: 'jsonc',
+  mdx: 'markdown',
+  text: 'text',
+  plaintext: 'text',
+  txt: 'text',
+};
+
 function getHighlighter() {
   if (!highlighterPromise) {
     highlighterPromise = createHighlighterCore({
@@ -32,6 +132,30 @@ function getHighlighter() {
   return highlighterPromise;
 }
 
+/** 确保某语言已注册：主包 5 种之外的语言走动态 import，失败就降级成纯文本。 */
+async function ensureLanguage(highlighter: HighlighterCore, raw: string): Promise<string> {
+  const lang = String(raw || '').toLowerCase();
+  if (!lang) return 'text';
+  const loaded = highlighter.getLoadedLanguages();
+  if (loaded.includes(lang)) return lang;
+  const normalized = LANG_ALIAS[lang] ?? lang;
+  if (loaded.includes(normalized)) return normalized;
+  const loader = LANG_LOADERS[normalized];
+  if (!loader) return 'text';
+  try {
+    const mod = await loader();
+    // 动态 import 并发时同一个语言可能被注册两次，loadLanguage 会抛「已存在」，忽略即可
+    try {
+      await highlighter.loadLanguage(mod.default as never);
+    } catch {
+      /* 已注册 */
+    }
+    return highlighter.getLoadedLanguages().includes(normalized) ? normalized : 'text';
+  } catch {
+    return 'text';
+  }
+}
+
 function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const theme = useAppStore((state) => state.theme);
   const [html, setHtml] = useState<string | null>(null);
@@ -41,11 +165,11 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   useEffect(() => {
     let cancelled = false;
     void getHighlighter()
-      .then((highlighter) => {
+      .then(async (highlighter) => {
         if (cancelled) return;
-        // 与改动前同一判定：getLoadedLanguages() 含别名（sh/zsh/cts/mts…），
-        // 所以 shell 系与 cts/mts 仍能正常高亮，未注册语言降级为纯文本。
-        const supported = highlighter.getLoadedLanguages().includes(lang) ? lang : 'text';
+        // 全语言：常用语言按需加载（见 LANG_LOADERS），加载失败或未知语言降级纯文本
+        const supported = await ensureLanguage(highlighter, lang);
+        if (cancelled) return;
         const markup = highlighter.codeToHtml(code, {
           lang: supported,
           theme: theme === 'dark' ? 'mono-dark' : 'mono-light',

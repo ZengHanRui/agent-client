@@ -357,6 +357,9 @@ export function requestConfig() {
     model: selection.model,
     apiKey: providerKey(selection.provider.id),
     reasoningEffort: config.reasoningEffort,
+    // 权限档位必须跟着请求配置走：漏了这一行，main 里 `config.permissionMode ?? 'build'`
+    // 永远落回 build，用户选了「自动」也会弹审批（browser_open 直接被拒）。
+    permissionMode: config.permissionMode,
   };
 }
 
