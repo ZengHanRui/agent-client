@@ -53,7 +53,7 @@ export async function runSmoke(ctx) {
           const ui = await win.webContents.executeJavaScript(`(() => {
             const text = document.body.innerText;
             return {
-              tabsPresent: ['文件', '侧聊', '审阅', '终端', '浏览器'].filter((label) => text.includes(label)),
+              tabsPresent: ['文件', '侧聊', '审阅', '浏览器'].filter((label) => text.includes(label)),
               hasComposer: Boolean(document.querySelector('textarea')),
               hasThreadList: Boolean(document.querySelector('[data-thread-search]')),
               viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -113,7 +113,7 @@ export async function runSmoke(ctx) {
             const text = document.body.innerText;
             return {
               theme: document.documentElement.dataset.theme,
-              tabsPresent: ['文件', '侧聊', '审阅', '终端', '浏览器'].filter((label) => text.includes(label)),
+              tabsPresent: ['文件', '侧聊', '审阅', '浏览器'].filter((label) => text.includes(label)),
               hasComposer: Boolean(document.querySelector('textarea')),
             };
           })()`);
@@ -881,7 +881,7 @@ export async function runSmoke(ctx) {
               saveGlobalSettings({ permissionMode: 'build' });
               return { sent: true, reviewScreenshot, ...view, interaction };
             },
-            // 侧聊 + 终端：两个页签都要真数据
+            // 侧聊页签要有真数据（终端页签已移除：shell 只给 AI 用）
             tabsProbe: async () => {
               const clickTab = async (label) =>
                 win.webContents.executeJavaScript(`(() => {
@@ -900,19 +900,6 @@ export async function runSmoke(ctx) {
                 row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
                 await new Promise((r) => setTimeout(r, 600));
                 return Boolean(row);
-              })()`);
-
-              // 终端
-              await clickTab('终端');
-              await sleep(450);
-              const terminal = await win.webContents.executeJavaScript(`(() => {
-                const rows = [...document.querySelectorAll('[data-terminal-command]')];
-                return {
-                  hasList: Boolean(document.querySelector('[data-terminal-list]')),
-                  hasEmptyState: Boolean(document.querySelector('[data-terminal-empty]')),
-                  count: rows.length,
-                  firstText: rows[0]?.innerText.replace(/\\s+/g, ' ').slice(0, 120) ?? null,
-                };
               })()`);
 
               // 侧聊
@@ -946,7 +933,6 @@ export async function runSmoke(ctx) {
               await clickTab('文件');
               await sleep(200);
               return {
-                terminal,
                 sideSent,
                 sideReplyLength: reply.trim().length,
                 sideSample: reply.trim().slice(0, 40),

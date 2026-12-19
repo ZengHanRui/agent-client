@@ -56,7 +56,6 @@ const COMMANDS: SlashCommand[] = [
   { id: 'files', hint: '打开文件页签', run: (a) => a.openTab('files') },
   { id: 'review', hint: '查看并逐块审阅改动', run: (a) => a.openTab('review') },
   { id: 'browser', hint: '打开浏览器页签', run: (a) => a.openTab('browser') },
-  { id: 'terminal', hint: '打开终端页签', run: (a) => a.openTab('terminal') },
   { id: 'model', hint: '管理模型列表', run: (a) => a.setModelManagerOpen(true) },
   { id: 'settings', hint: '打开设置', run: (a) => a.setSettingsOpen(true) },
   { id: 'workspace', hint: '绑定工作区目录', run: (a) => void a.pickWorkspace() },

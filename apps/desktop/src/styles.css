@@ -155,11 +155,6 @@ body {
   background-size: 16px 16px;
 }
 
-.terminal-line {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

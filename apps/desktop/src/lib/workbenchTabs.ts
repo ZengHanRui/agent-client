@@ -1,4 +1,4 @@
-import { FolderOpen, GitPullRequest, Globe, MessagesSquare, SquareTerminal } from 'lucide-react';
+import { FolderOpen, GitPullRequest, Globe, MessagesSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WorkbenchTab } from '../types';
 
@@ -14,6 +14,5 @@ export const WORKBENCH_TABS: Array<{
   { id: 'files', label: '文件', icon: FolderOpen },
   { id: 'side-chat', label: '侧聊', icon: MessagesSquare },
   { id: 'review', label: '审阅', icon: GitPullRequest },
-  { id: 'terminal', label: '终端', icon: SquareTerminal },
   { id: 'browser', label: '浏览器', icon: Globe },
 ];

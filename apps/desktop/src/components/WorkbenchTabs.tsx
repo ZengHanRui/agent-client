@@ -16,21 +16,13 @@ import {
   RotateCw,
   Send,
   Sparkles,
-  SquareTerminal,
   X,
 } from 'lucide-react';
 import { WORKBENCH_TABS } from '../lib/workbenchTabs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../lib/utils';
 import { useAppStore } from '../store/useAppStore';
-import type {
-  BrowserSession,
-  CommandItem,
-  ReviewChange,
-  TerminalEntry,
-  Turn,
-  WorkbenchTab,
-} from '../types';
+import type { BrowserSession, ReviewChange, WorkbenchTab } from '../types';
 
 function FilesTab() {
   const workspacePath = useAppStore((state) => state.workspacePath);
@@ -471,223 +463,6 @@ function ReviewTab() {
   );
 }
 
-const EMPTY_TURNS: Turn[] = [];
-const EMPTY_TERMINAL_ENTRIES: TerminalEntry[] = [];
-
-function TerminalTab() {
-  const activeThreadId = useAppStore((state) => state.activeThreadId);
-  const turns = useAppStore((state) =>
-    activeThreadId ? state.turns[activeThreadId] ?? EMPTY_TURNS : EMPTY_TURNS,
-  );
-  const entries = useAppStore((state) =>
-    activeThreadId
-      ? state.terminalSessions[activeThreadId] ?? EMPTY_TERMINAL_ENTRIES
-      : EMPTY_TERMINAL_ENTRIES,
-  );
-  const runTerminalCommand = useAppStore((state) => state.runTerminalCommand);
-  const clearTerminal = useAppStore((state) => state.clearTerminal);
-
-  // Agent 在本会话执行过的命令：只读历史，保留在交互输出之前
-  const commands = turns.flatMap((turn) =>
-    turn.items
-      .filter((item): item is CommandItem => item.type === 'command')
-      .map((item) => item),
-  );
-
-  const [draft, setDraft] = useState('');
-  const [running, setRunning] = useState(false);
-  const [history, setHistory] = useState<string[]>([]);
-  const [historyIndex, setHistoryIndex] = useState(-1);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  // 当前目录跟随最近一次带 cwd 的执行结果
-  let cwd: string | null = null;
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    if (entries[i].result.cwd) {
-      cwd = entries[i].result.cwd;
-      break;
-    }
-  }
-
-  const lastEntryId = entries.length > 0 ? entries[entries.length - 1].id : '';
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [entries.length, lastEntryId, commands.length]);
-
-  const submit = () => {
-    const command = draft.trim();
-    if (!command || running || !activeThreadId) return;
-    setDraft('');
-    setHistoryIndex(-1);
-    setHistory((prev) => [...prev, command].slice(-100));
-    setRunning(true);
-    void (async () => {
-      try {
-        await runTerminalCommand(command);
-      } finally {
-        setRunning(false);
-      }
-    })();
-  };
-
-  const empty = commands.length === 0 && entries.length === 0;
-  const total = commands.length + entries.length;
-
-  return (
-    <div
-      className="flex h-full flex-col bg-canvas"
-      onKeyDown={(event) => {
-        if (event.key.toLowerCase() === 'l' && (event.ctrlKey || event.metaKey)) {
-          event.preventDefault();
-          clearTerminal();
-        }
-      }}
-    >
-      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line bg-panel px-2">
-        <span className="flex h-6 items-center gap-1.5 rounded border border-line bg-canvas px-2 font-mono text-2xs text-ink">
-          <SquareTerminal size={10} className="text-ink" />
-          命令记录
-        </span>
-        <span className="shrink-0 font-mono text-2xs text-faint">{total} 条</span>
-        <span
-          data-terminal-cwd
-          title={cwd ?? '未绑定目录'}
-          className="ml-auto min-w-0 truncate font-mono text-2xs text-faint"
-        >
-          {cwd ?? '未绑定目录'}
-        </span>
-        <button
-          type="button"
-          data-terminal-clear
-          onClick={clearTerminal}
-          className="shrink-0 rounded px-1.5 py-0.5 text-2xs text-faint transition-colors hover:bg-raised hover:text-ink"
-        >
-          清屏
-        </button>
-      </div>
-
-      <div
-        ref={scrollRef}
-        data-terminal-list
-        className="min-h-0 flex-1 overflow-y-auto p-3 font-mono text-[11px] leading-[1.75]"
-      >
-        {empty ? (
-          <div
-            className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center font-sans"
-            data-terminal-empty
-          >
-            <SquareTerminal size={20} className="text-faint" />
-            <p className="text-xs text-muted">本会话还没有执行过命令</p>
-            <p className="max-w-[260px] text-2xs leading-4 text-faint">
-              输入命令回车即可在当前项目目录下执行；支持管道、重定向、内建 cd/export 等
-            </p>
-          </div>
-        ) : (
-          <>
-            {commands.length > 0 && (
-              <div data-terminal-agent-history>
-                <div className="mb-1.5 flex items-center gap-1.5 text-2xs text-faint">
-                  <span>Agent 执行记录</span>
-                  <span>{commands.length} 条</span>
-                </div>
-                {commands.map((item) => (
-                  <div key={item.id} className="mb-3" data-terminal-command>
-                    <div className="flex gap-1.5">
-                      <span className="shrink-0 text-faint">$</span>
-                      <span className="break-all text-ink">{item.command}</span>
-                    </div>
-                    <pre className="mt-1 whitespace-pre-wrap break-all text-muted">{item.output}</pre>
-                    <div className="mt-0.5 text-2xs text-faint">
-                      exit {item.exitCode ?? '—'}
-                      {typeof item.durationMs === 'number' ? ` · ${item.durationMs}ms` : ''}
-                      {item.cwd ? ` · ${item.cwd}` : ''}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {entries.map((entry) => (
-              <div key={entry.id} className="mb-3" data-terminal-command data-terminal-entry>
-                <div className="flex gap-1.5">
-                  <span className="shrink-0 text-faint">$</span>
-                  <span className="break-all text-ink">{entry.command}</span>
-                </div>
-                {entry.result.stdout && (
-                  <pre className="mt-1 whitespace-pre-wrap break-all text-muted">{entry.result.stdout}</pre>
-                )}
-                {entry.result.stderr && (
-                  <pre
-                    data-terminal-stderr
-                    className="mt-1 whitespace-pre-wrap break-all text-faint"
-                  >
-                    {entry.result.stderr}
-                  </pre>
-                )}
-                {entry.result.error && !entry.result.stderr && (
-                  <pre className="mt-1 whitespace-pre-wrap break-all text-faint">{entry.result.error}</pre>
-                )}
-                <div className="mt-0.5 text-2xs text-faint">
-                  {entry.result.timedOut ? '超时' : `exit ${entry.result.exitCode}`} ·{' '}
-                  {entry.result.elapsedMs}ms
-                </div>
-              </div>
-            ))}
-          </>
-        )}
-      </div>
-
-      <div className="border-t border-line bg-panel p-2">
-        <div className="flex items-center gap-2 rounded-md border border-line bg-canvas px-2 py-1.5">
-          <span className="shrink-0 font-mono text-2xs text-faint">$</span>
-          <input
-            value={draft}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setHistoryIndex(-1);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                submit();
-                return;
-              }
-              if (event.key === 'ArrowUp') {
-                if (history.length === 0) return;
-                event.preventDefault();
-                const next = historyIndex === -1 ? history.length - 1 : Math.max(0, historyIndex - 1);
-                setHistoryIndex(next);
-                setDraft(history[next]);
-                return;
-              }
-              if (event.key === 'ArrowDown') {
-                if (historyIndex === -1) return;
-                event.preventDefault();
-                if (historyIndex >= history.length - 1) {
-                  setHistoryIndex(-1);
-                  setDraft('');
-                } else {
-                  const next = historyIndex + 1;
-                  setHistoryIndex(next);
-                  setDraft(history[next]);
-                }
-              }
-            }}
-            placeholder="输入命令，Enter 执行"
-            data-terminal-input
-            autoFocus
-            spellCheck={false}
-            disabled={running}
-            className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink outline-none placeholder:text-faint disabled:opacity-50"
-          />
-          {running && <span className="shrink-0 font-mono text-2xs text-faint">运行中…</span>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const Webview = 'webview' as unknown as React.ForwardRefExoticComponent<
   {
     src: string;
@@ -988,7 +763,6 @@ const TAB_CONTENT: Record<WorkbenchTab, () => JSX.Element> = {
   files: FilesTab,
   'side-chat': SideChatTab,
   review: ReviewTab,
-  terminal: TerminalTab,
   browser: BrowserTab,
 };
 
@@ -1001,7 +775,7 @@ export function WorkbenchHeader({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
       <span className="text-2xs font-medium uppercase tracking-[0.14em] text-faint">工作台</span>
-      <span className="rounded-[3px] border border-line px-1 text-2xs text-faint">5 个标签</span>
+      <span className="rounded-[3px] border border-line px-1 text-2xs text-faint">4 个标签</span>
       <button
         type="button"
         onClick={onClose}

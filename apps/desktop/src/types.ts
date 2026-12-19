@@ -1,5 +1,5 @@
 export type ThreadMode = 'local' | 'worktree' | 'cloud';
-export type WorkbenchTab = 'files' | 'side-chat' | 'review' | 'terminal' | 'browser';
+export type WorkbenchTab = 'files' | 'side-chat' | 'review' | 'browser';
 
 /** Agent 虚拟鼠标的一次动作，用于浏览器页签显示「Agent 正在做什么」。 */
 export interface BrowserCursor {
@@ -272,28 +272,6 @@ export interface WorkspaceNode {
   depth: number;
 }
 
-/** 内置终端执行一条命令后的结果（主进程 terminal:run 返回）。 */
-export interface TerminalResult {
-  ok: boolean;
-  /** 正常执行的退出码；timedOut 时为 124 */
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  timedOut: boolean;
-  elapsedMs: number;
-  /** 执行后 shell 的当前目录（绝对路径），无工作区时为 null */
-  cwd: string | null;
-  /** ok=false 时的原因（例如「该会话还没有绑定工作区」「shell 启动失败」） */
-  error?: string;
-}
-
-/** 终端页签里一条交互执行的命令记录。 */
-export interface TerminalEntry {
-  id: string;
-  command: string;
-  result: TerminalResult;
-}
-
 export interface WorkspaceTreeResult {
   ok: boolean;
   reason?: string;
@@ -353,11 +331,6 @@ export interface DesktopApi {
   };
   shell: {
     openExternal(url: string): Promise<{ ok: boolean }>;
-  };
-  /** 内置 shell 终端：按会话维护一个持久 shell 进程 */
-  terminal: {
-    run(threadId: string, command: string): Promise<TerminalResult>;
-    reset(threadId: string): Promise<{ ok: boolean }>;
   };
   mcp: {
     list(): Promise<{ servers: McpServer[] }>;
