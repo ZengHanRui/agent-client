@@ -299,7 +299,7 @@ export function Composer() {
 
   return (
     <div className="shrink-0 bg-canvas px-4 pb-3 pt-2">
-      <div className="mx-auto w-full max-w-[760px]">
+      <div className="mx-auto w-full max-w-[680px]">
         {/* 顶部只留上下文用量 + 运行态；目录选择移到输入框下方（对齐参考图底部那一排） */}
         <div className="mb-1.5 flex items-center gap-1.5">
           <span

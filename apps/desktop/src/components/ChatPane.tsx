@@ -276,7 +276,7 @@ export function ChatPane() {
         {turns.length === 0 ? (
           <EmptyState />
         ) : (
-          <div className="mx-auto w-full max-w-[760px]">
+          <div className="mx-auto w-full max-w-[680px]">
             {turns.map((turn) => (
               <TurnView key={turn.id} turn={turn} />
             ))}
@@ -289,7 +289,7 @@ export function ChatPane() {
           用户看到的只是「打字回车没反应」。 */}
       {error && connection !== 'error' && (
         <div
-          className="mx-auto mb-2 flex w-full max-w-[760px] items-start gap-2 rounded-card border border-ink/30 bg-panel px-3 py-2 text-xs text-ink"
+          className="mx-auto mb-2 flex w-full max-w-[680px] items-start gap-2 rounded-card border border-ink/30 bg-panel px-3 py-2 text-xs text-ink"
           data-error-banner
         >
           <span className="min-w-0 flex-1 break-words">出错了：{error}</span>
@@ -306,7 +306,7 @@ export function ChatPane() {
 
       {notice && (
         <div
-          className="mx-auto mb-2 w-full max-w-[760px] rounded-card border border-line bg-panel px-3 py-1.5 text-2xs text-muted"
+          className="mx-auto mb-2 w-full max-w-[680px] rounded-card border border-line bg-panel px-3 py-1.5 text-2xs text-muted"
           data-stream-notice
         >
           {notice}
@@ -315,7 +315,7 @@ export function ChatPane() {
 
       {approval && (
         <div
-          className="mx-auto mb-2 w-full max-w-[760px] rounded-card border border-ink/30 bg-panel px-3 py-2.5"
+          className="mx-auto mb-2 w-full max-w-[680px] rounded-card border border-ink/30 bg-panel px-3 py-2.5"
           data-approval-card
         >
           <div className="flex items-center gap-2 text-xs text-ink">
