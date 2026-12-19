@@ -185,7 +185,12 @@ function writeBack(record, target, nextText, decisions, state) {
   return ok(publicView(record));
 }
 
-/** 按 hunk 决策重建文件；未提交的 hunk 保持「接受」（文件当前就是全接受状态）。 */
+/**
+ * 按 hunk 决策重建文件；未提交的 hunk 保持「接受」（文件当前就是全接受状态）。
+ *
+ * 重建留在 JS：实测 0.3–1.7ms（V8 的 join 本身就很快），走原生 IPC 反而要 2–8ms
+ * （ops 序列化 + 大文本 JSON 转义），所以这里不搬。
+ */
 export function decideHunks(id, incoming = {}) {
   const record = find(id);
   const checked = guard(record);

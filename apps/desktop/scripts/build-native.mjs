@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'native', 'bin');
-// 两个原生 crate：agentscan（grep/glob/tree）与 agentshell（内置完整 shell）
-const CRATES = ['agentscan', 'agentshell'];
+// 三个原生 crate：agentscan（grep/glob/tree 常驻扫描）、agentshell（内置完整 shell）、agentcore（diff/read 常驻计算）
+const CRATES = ['agentscan', 'agentshell', 'agentcore'];
 
 const cargo = process.env.AGENT_CARGO || 'cargo';
 console.log(`[native] cargo = ${cargo}`);

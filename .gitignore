@@ -43,6 +43,7 @@ apps/desktop/release-*/
 # Rust 构建缓存与二进制：npm run build:native -w @agent/desktop
 apps/desktop/native/agentscan/target/
 apps/desktop/native/agentshell/target/
+apps/desktop/native/agentcore/target/
 apps/desktop/native/bin/
 apps/desktop/native/agentscan.exe
 # 图标由 build/make-icon.mjs 生成（打包时缺了会自动重建）

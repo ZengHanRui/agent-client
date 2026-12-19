@@ -22,6 +22,8 @@
 //!   agentscan grep --root <dir> --pattern <regex> [--limit 50] [--max-files 4000]
 //!   agentscan glob --root <dir> --pattern <glob>  [--limit 200] [--max-files 4000]
 //!   agentscan tree --root <dir> [--max-depth 3] [--budget 400]
+//!   agentscan --serve         常驻服务：stdin 逐行 JSON 请求 {id,cmd,root,pattern?,limit?,maxFiles?,maxDepth?,budget?}
+//!                             → stdout 逐行 {id,ok,result|error}，省掉每次调用 ~10ms 的进程启动
 //! 输出：单行 JSON
 //!   grep → { ok, files, hits:[{file,line,text}], elapsedMs }
 //!   glob → { ok, files, matches:["rel/path",…], elapsedMs }
@@ -31,6 +33,7 @@
 
 use std::env;
 use std::fs::{self, File};
+use std::io;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process;
@@ -306,6 +309,9 @@ fn glob_to_regex(pattern: &str) -> String {
 
 fn main() {
     let started = Instant::now();
+    if env::args().nth(1).as_deref() == Some("--serve") {
+        process::exit(serve());
+    }
     let args = match parse_args() {
         Ok(value) => value,
         Err(error) => {
@@ -313,43 +319,352 @@ fn main() {
             process::exit(2);
         }
     };
+    match args.cmd.as_str() {
+        "tree" => println!(
+            "{{\"ok\":true,{}}}",
+            tree_fields(&args.root, args.max_depth, args.budget, started)
+        ),
+        "glob" => match glob_fields(&args.root, &args.pattern, args.limit, args.max_files, started) {
+            Ok(fields) => println!("{{\"ok\":true,{fields}}}"),
+            Err(error) => {
+                // 正则语法不被 Rust 支持：退出码 3 让调用方回落到 JS
+                println!(
+                    "{{\"ok\":false,\"error\":\"{}\",\"fallback\":true}}",
+                    json_escape(&error)
+                );
+                process::exit(3);
+            }
+        },
+        "grep" => match grep_fields(&args.root, &args.pattern, args.limit, args.max_files, started) {
+            Ok(fields) => println!("{{\"ok\":true,{fields}}}"),
+            Err(error) => {
+                println!(
+                    "{{\"ok\":false,\"error\":\"{}\",\"fallback\":true}}",
+                    json_escape(&error)
+                );
+                process::exit(3);
+            }
+        },
+        other => {
+            println!("{{\"ok\":false,\"error\":\"未知子命令：{}\"}}", json_escape(other));
+            process::exit(2);
+        }
+    }
+}
 
-    if args.cmd == "tree" {
-        run_tree(&args, started);
-        return;
+// ── 常驻服务（--serve）：省掉每次 spawn 的 ~10ms 进程启动 ──────────────────
+
+/// 请求头是扁平 JSON 对象（键值都是标量），只需要一个小解析器；不引入 serde 保持依赖不变。
+#[derive(Debug, Clone, PartialEq)]
+enum JVal {
+    Str(String),
+    Num(f64),
+    Bool(bool),
+    Null,
+}
+
+impl JVal {
+    fn as_i64(&self) -> Option<i64> {
+        match self {
+            JVal::Num(value) => Some(*value as i64),
+            _ => None,
+        }
     }
 
-    // 遍历是所有子命令的共同前置：并行分层收集 + 排序 + 截断
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            JVal::Str(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+struct HeaderParser<'a> {
+    src: &'a str,
+    pos: usize,
+}
+
+impl<'a> HeaderParser<'a> {
+    fn rest(&self) -> &'a str {
+        &self.src[self.pos..]
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(ch) = self.rest().chars().next() {
+            if ch.is_whitespace() {
+                self.pos += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn next(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.pos += ch.len_utf8();
+        Some(ch)
+    }
+
+    fn parse_hex4(&mut self) -> Result<u32, String> {
+        let mut value = 0u32;
+        for _ in 0..4 {
+            let ch = self.next().ok_or_else(|| "\\u 转义不完整".to_string())?;
+            let digit = ch.to_digit(16).ok_or_else(|| "\\u 转义非法".to_string())?;
+            value = value * 16 + digit;
+        }
+        Ok(value)
+    }
+
+    fn parse_string(&mut self) -> Result<String, String> {
+        if self.next() != Some('"') {
+            return Err("期望字符串".to_string());
+        }
+        let mut out = String::new();
+        loop {
+            let ch = self.next().ok_or_else(|| "字符串未闭合".to_string())?;
+            if ch == '"' {
+                break;
+            }
+            if ch != '\\' {
+                out.push(ch);
+                continue;
+            }
+            let esc = self.next().ok_or_else(|| "转义不完整".to_string())?;
+            match esc {
+                '"' => out.push('"'),
+                '\\' => out.push('\\'),
+                '/' => out.push('/'),
+                'b' => out.push('\u{0008}'),
+                'f' => out.push('\u{000C}'),
+                'n' => out.push('\n'),
+                'r' => out.push('\r'),
+                't' => out.push('\t'),
+                'u' => {
+                    let code = self.parse_hex4()?;
+                    if (0xD800..=0xDBFF).contains(&code) {
+                        if self.next() != Some('\\') || self.next() != Some('u') {
+                            return Err("孤立的代理对".to_string());
+                        }
+                        let low = self.parse_hex4()?;
+                        let combined = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                        out.push(char::from_u32(combined).ok_or_else(|| "非法码点".to_string())?);
+                    } else {
+                        out.push(char::from_u32(code).ok_or_else(|| "非法码点".to_string())?);
+                    }
+                }
+                other => return Err(format!("未知转义 \\{other}")),
+            }
+        }
+        Ok(out)
+    }
+
+    fn parse_number(&mut self) -> Result<f64, String> {
+        let start = self.pos;
+        while let Some(ch) = self.peek() {
+            if ch.is_ascii_digit() || matches!(ch, '-' | '+' | '.' | 'e' | 'E') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        self.src[start..self.pos]
+            .parse::<f64>()
+            .map_err(|_| "非法数字".to_string())
+    }
+
+    fn parse_value(&mut self) -> Result<JVal, String> {
+        self.skip_ws();
+        match self.peek() {
+            Some('"') => Ok(JVal::Str(self.parse_string()?)),
+            Some('t') => {
+                if self.rest().starts_with("true") {
+                    self.pos += 4;
+                    Ok(JVal::Bool(true))
+                } else {
+                    Err("非法字面量".to_string())
+                }
+            }
+            Some('f') => {
+                if self.rest().starts_with("false") {
+                    self.pos += 5;
+                    Ok(JVal::Bool(false))
+                } else {
+                    Err("非法字面量".to_string())
+                }
+            }
+            Some('n') => {
+                if self.rest().starts_with("null") {
+                    self.pos += 4;
+                    Ok(JVal::Null)
+                } else {
+                    Err("非法字面量".to_string())
+                }
+            }
+            Some(ch) if ch == '-' || ch.is_ascii_digit() => Ok(JVal::Num(self.parse_number()?)),
+            _ => Err("缺少取值".to_string()),
+        }
+    }
+
+    fn parse_object(&mut self) -> Result<Vec<(String, JVal)>, String> {
+        let mut map: Vec<(String, JVal)> = Vec::new();
+        self.skip_ws();
+        if self.next() != Some('{') {
+            return Err("期望对象".to_string());
+        }
+        loop {
+            self.skip_ws();
+            if self.peek() == Some('}') {
+                self.pos += 1;
+                break;
+            }
+            let key = self.parse_string()?;
+            self.skip_ws();
+            if self.next() != Some(':') {
+                return Err("期望 :".to_string());
+            }
+            let value = self.parse_value()?;
+            map.push((key, value));
+            self.skip_ws();
+            match self.peek() {
+                Some(',') => self.pos += 1,
+                Some('}') => {
+                    self.pos += 1;
+                    break;
+                }
+                _ => return Err("对象未闭合".to_string()),
+            }
+        }
+        self.skip_ws();
+        if self.pos != self.src.len() {
+            return Err("请求头末尾有多余内容".to_string());
+        }
+        Ok(map)
+    }
+}
+
+fn field<'a>(fields: &'a [(String, JVal)], key: &str) -> Option<&'a JVal> {
+    fields.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+}
+
+fn serve() -> i32 {
+    use std::io::{BufRead, BufWriter, Write};
+    let stdin = io::stdin();
+    let mut reader = io::BufReader::new(stdin.lock());
+    let stdout = io::stdout();
+    let mut writer = BufWriter::new(stdout.lock());
+    loop {
+        let mut header = String::new();
+        match reader.read_line(&mut header) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+        let line = header.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let response = handle_serve_request(line);
+        if writeln!(writer, "{response}").is_err() {
+            break;
+        }
+        if writer.flush().is_err() {
+            break;
+        }
+    }
+    0
+}
+
+fn handle_serve_request(line: &str) -> String {
+    let started = Instant::now();
+    let fields = match (HeaderParser { src: line, pos: 0 }).parse_object() {
+        Ok(value) => value,
+        Err(error) => {
+            return format!(
+                "{{\"id\":0,\"ok\":false,\"error\":\"{}\"}}",
+                json_escape(&format!("请求头解析失败：{error}"))
+            );
+        }
+    };
+    let id = field(&fields, "id").and_then(JVal::as_i64).unwrap_or(0);
+    let cmd = field(&fields, "cmd").and_then(JVal::as_str).unwrap_or("");
+    let root = PathBuf::from(field(&fields, "root").and_then(JVal::as_str).unwrap_or(""));
+    if !root.is_dir() {
+        return format!(
+            "{{\"id\":{id},\"ok\":false,\"error\":\"根目录不存在：{}\"}}",
+            json_escape(&root.to_string_lossy())
+        );
+    }
+    let pattern = field(&fields, "pattern").and_then(JVal::as_str).unwrap_or("").to_string();
+    let limit = field(&fields, "limit").and_then(JVal::as_i64).unwrap_or(0).max(0) as usize;
+    let max_files = field(&fields, "maxFiles")
+        .and_then(JVal::as_i64)
+        .map(|value| value.max(0) as usize)
+        .unwrap_or(MAX_FILES_DEFAULT)
+        .clamp(1, 200_000);
+    let max_depth = field(&fields, "maxDepth")
+        .and_then(JVal::as_i64)
+        .map(|value| value.max(0) as usize)
+        .unwrap_or(3)
+        .clamp(0, 32);
+    let budget = field(&fields, "budget")
+        .and_then(JVal::as_i64)
+        .map(|value| value.max(0) as usize)
+        .unwrap_or(400)
+        .clamp(1, 100_000);
+    let default_limit = if cmd == "glob" { 200 } else { 50 };
+    let limit = if limit == 0 { default_limit } else { limit }.clamp(1, 10_000);
+
+    match cmd {
+        "tree" => format!(
+            "{{\"id\":{id},\"ok\":true,\"result\":{{{}}}}}",
+            tree_fields(&root, max_depth, budget, started)
+        ),
+        "glob" => match glob_fields(&root, &pattern, limit, max_files, started) {
+            Ok(result) => format!("{{\"id\":{id},\"ok\":true,\"result\":{{{result}}}}}"),
+            Err(error) => format!(
+                "{{\"id\":{id},\"ok\":false,\"fallback\":true,\"error\":\"{}\"}}",
+                json_escape(&error)
+            ),
+        },
+        "grep" => match grep_fields(&root, &pattern, limit, max_files, started) {
+            Ok(result) => format!("{{\"id\":{id},\"ok\":true,\"result\":{{{result}}}}}"),
+            Err(error) => format!(
+                "{{\"id\":{id},\"ok\":false,\"fallback\":true,\"error\":\"{}\"}}",
+                json_escape(&error)
+            ),
+        },
+        other => format!(
+            "{{\"id\":{id},\"ok\":false,\"error\":\"未知子命令：{}\"}}",
+            json_escape(other)
+        ),
+    }
+}
+
+/// grep 子命令：返回 JSON 字段串（不含最外层花括号）；Err 表示正则不被 Rust 支持、需回落 JS。
+fn grep_fields(
+    root: &Path,
+    pattern: &str,
+    limit: usize,
+    max_files: usize,
+    started: Instant,
+) -> Result<String, String> {
+    let regex = RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let prefilter = needs_prefilter(pattern);
+
     let walk_started = Instant::now();
-    let mut files = collect_files(&args.root);
+    let mut files = collect_files(root);
     files.sort();
-    files.truncate(args.max_files);
+    files.truncate(max_files);
     let file_count = files.len();
     let walk_ms = walk_started.elapsed().as_millis();
 
-    if args.cmd == "glob" {
-        run_glob(&args, &files, file_count, walk_ms, started);
-        return;
-    }
-
-    let regex = match RegexBuilder::new(&args.pattern)
-        .case_insensitive(true)
-        .build()
-    {
-        Ok(value) => value,
-        Err(error) => {
-            // 正则语法不被 Rust 支持（如 lookaround/反向引用）：退出码 3 让调用方回落到 JS
-            println!(
-                "{{\"ok\":false,\"error\":\"{}\",\"fallback\":true}}",
-                json_escape(&error.to_string())
-            );
-            process::exit(3);
-        }
-    };
-    let prefilter = needs_prefilter(&args.pattern);
-
-    let root = &args.root;
-    let limit = args.limit;
     let mut hits: Vec<(String, usize, String)> = Vec::new();
 
     // 分块并行：块内并行、块间串行判断「是否已经够数」。
@@ -394,12 +709,12 @@ fn main() {
         })
         .collect();
 
-    println!(
-        "{{\"ok\":true,\"files\":{},\"hits\":[{}],\"elapsedMs\":{}}}",
+    Ok(format!(
+        "\"files\":{},\"hits\":[{}],\"elapsedMs\":{}",
         file_count,
         rendered.join(","),
         started.elapsed().as_millis()
-    );
+    ))
 }
 
 /// 树节点：`rel` 用 `/` 分隔（与 JS workspaceTree 输出一致）。
@@ -469,17 +784,16 @@ fn walk_tree(
 ///
 /// 语义与 JS `workspaceTree(workspace, maxDepth, budget)` 一致：只跳 SKIP_DIRS、
 /// 深度从 0 起、按 DFS 先序输出、总数不超过 budget。
-fn run_tree(args: &Args, started: Instant) {
-    let root = &args.root;
+fn tree_fields(root: &Path, max_depth: usize, budget: usize, started: Instant) -> String {
     let mut nodes: Vec<TreeNode> = Vec::new();
-    walk_tree(root, "", 0, args.max_depth, args.budget, &mut nodes);
+    walk_tree(root, "", 0, max_depth, budget, &mut nodes);
 
     if env::var_os("AGENTSCAN_DEBUG").is_some() {
         eprintln!(
             "[agentscan] tree total={}ms nodes={} depth={}",
             started.elapsed().as_millis(),
             nodes.len(),
-            args.max_depth
+            max_depth
         );
     }
 
@@ -495,26 +809,30 @@ fn run_tree(args: &Args, started: Instant) {
             )
         })
         .collect();
-    println!(
-        "{{\"ok\":true,\"nodes\":[{}],\"elapsedMs\":{}}}",
+    format!(
+        "\"nodes\":[{}],\"elapsedMs\":{}",
         rendered.join(","),
         started.elapsed().as_millis()
-    );
+    )
 }
 
 /// `glob` 子命令：只遍历、不读文件内容，把 `glob_files` 从主进程的同步阻塞里搬出来。
-fn run_glob(args: &Args, files: &[PathBuf], file_count: usize, walk_ms: u128, started: Instant) {
-    let regex = match RegexBuilder::new(&glob_to_regex(&args.pattern)).build() {
-        Ok(value) => value,
-        Err(error) => {
-            println!(
-                "{{\"ok\":false,\"error\":\"{}\",\"fallback\":true}}",
-                json_escape(&error.to_string())
-            );
-            process::exit(3);
-        }
-    };
-    let root = &args.root;
+fn glob_fields(
+    root: &Path,
+    pattern: &str,
+    limit: usize,
+    max_files: usize,
+    started: Instant,
+) -> Result<String, String> {
+    let regex = RegexBuilder::new(&glob_to_regex(pattern))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let walk_started = Instant::now();
+    let mut files = collect_files(root);
+    files.sort();
+    files.truncate(max_files);
+    let file_count = files.len();
+    let walk_ms = walk_started.elapsed().as_millis();
     let mut matched: Vec<String> = files
         .par_iter()
         .filter_map(|path| {
@@ -532,7 +850,7 @@ fn run_glob(args: &Args, files: &[PathBuf], file_count: usize, walk_ms: u128, st
         .collect();
     // 排序保证同样的输入永远得到同样的输出（JS 回落路径是遍历顺序，集合一致）
     matched.sort();
-    matched.truncate(args.limit);
+    matched.truncate(limit);
 
     if env::var_os("AGENTSCAN_DEBUG").is_some() {
         eprintln!(
@@ -546,11 +864,10 @@ fn run_glob(args: &Args, files: &[PathBuf], file_count: usize, walk_ms: u128, st
         .iter()
         .map(|path| format!("\"{}\"", json_escape(path)))
         .collect();
-    println!(
-        "{{\"ok\":true,\"files\":{},\"matches\":[{}],\"elapsedMs\":{}}}",
+    Ok(format!(
+        "\"files\":{},\"matches\":[{}],\"elapsedMs\":{}",
         file_count,
         rendered.join(","),
         started.elapsed().as_millis()
-    );
+    ))
 }
-

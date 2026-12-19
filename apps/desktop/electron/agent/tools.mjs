@@ -15,6 +15,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { computeChange } from './diff.mjs';
+import { diffNative, readNative } from './native-core.mjs';
+import { configureNativeScan, scanRequest } from './native-scan.mjs';
 import { runAiShellCommand } from './ai-shell.mjs';
 import { checkDangerousCommand } from './shell-guard.mjs';
 
@@ -30,6 +32,8 @@ import { checkDangerousCommand } from './shell-guard.mjs';
 let scanBinary = null;
 export function setScanBinary(path) {
   scanBinary = path && existsSync(path) ? path : null;
+  // 同一个二进制同时用于常驻扫描会话（--serve）：省掉每次 ~10ms 的进程启动
+  configureNativeScan(scanBinary);
 }
 
 /**
@@ -56,9 +60,31 @@ function runScan(args) {
   });
 }
 
+/** 把一次性 CLI 参数数组转成常驻会话的请求对象（两者参数一一对应）。 */
+function argsToScanRequest(args) {
+  const [cmd, ...rest] = args;
+  const params = { cmd };
+  for (let i = 0; i < rest.length; i += 2) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    if (flag === '--root') params.root = value;
+    else if (flag === '--pattern') params.pattern = value;
+    else if (flag === '--limit') params.limit = Number(value);
+    else if (flag === '--max-files') params.maxFiles = Number(value);
+    else if (flag === '--max-depth') params.maxDepth = Number(value);
+    else if (flag === '--budget') params.budget = Number(value);
+  }
+  return params;
+}
+
 /** 统一解析 sidecar 的 JSON 输出；失败返回 null 让调用方回落 JS。 */
 async function runScanJson(args) {
   if (!scanBinary) return null;
+  // 常驻扫描会话优先：tree 从 ~19ms 降到 ~2ms，grep/glob 省掉 ~10ms 进程启动
+  const persistent = await scanRequest(argsToScanRequest(args));
+  if (persistent?.fallback) return null; // 正则不被 Rust 支持：交给 JS 实现
+  if (persistent) return persistent;
+  // 常驻会话不可用 / 失败：回落一次性 spawn（行为与引入常驻会话前完全一致）
   const { error, stdout } = await runScan(args);
   if (error || !stdout.trim()) return null;
   let payload;
@@ -538,6 +564,20 @@ export async function runTool(name, input, ctx) {
       if (!resolved.ok) return resolved;
       const stat = statSync(resolved.path);
       if (stat.size > READ_LIMIT) return fail(`文件超过 2MiB（${stat.size} 字节），拒绝读取`);
+      // 原生 read：二进制探测 + 行裁剪 + 行号格式化都在常驻子进程里做，
+      // 2MiB 文件不再在主进程 split/map/join；返回 null 才回落下面的 JS 实现
+      const nativeRead = await readNative(resolved.path, input?.offset, input?.limit);
+      if (nativeRead?.status === 'ok') {
+        return {
+          ok: true,
+          output: `${resolved.rel} (${nativeRead.start}-${nativeRead.end}/${nativeRead.total})\n${nativeRead.output}`,
+        };
+      }
+      if (nativeRead?.status === 'binary') return fail('二进制文件，拒绝读取');
+      if (nativeRead?.status === 'too-large') {
+        return fail(`文件超过 2MiB（${nativeRead.size} 字节），拒绝读取`);
+      }
+      if (nativeRead?.status === 'not-file') return fail('不是普通文件');
       const buffer = readFileSync(resolved.path);
       if (isBinary(buffer)) return fail('二进制文件，拒绝读取');
       const { slice, total, start, end } = clampLines(
@@ -558,7 +598,8 @@ export async function runTool(name, input, ctx) {
         return fail('父目录解析后位于工作区之外（疑似符号链接），拒绝写入');
       }
       const before = existsSync(resolved.path) ? readFileSync(resolved.path, 'utf8') : '';
-      const change = computeChange(before, content, resolved.rel);
+      // 原生 diff（LCS 在常驻子进程里跑）；二进制缺失 / 失败回落 JS
+      const change = (await diffNative(before, content, resolved.rel)) ?? computeChange(before, content, resolved.rel);
       const denied = await checkPermission('write_file', ctx, {
         command: `write_file ${resolved.rel}`,
         ...describeWrite('write_file', resolved.rel, change),
@@ -592,7 +633,7 @@ export async function runTool(name, input, ctx) {
         oldText,
         String(pickArg(input, ['new', 'new_string', 'newString', 'new_text', 'newText', 'replace', 'replacement']) ?? ''),
       );
-      const change = computeChange(before, after, resolved.rel);
+      const change = (await diffNative(before, after, resolved.rel)) ?? computeChange(before, after, resolved.rel);
       const denied = await checkPermission('edit_file', ctx, {
         command: `edit_file ${resolved.rel}`,
         ...describeWrite('edit_file', resolved.rel, change),

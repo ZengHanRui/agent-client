@@ -39,9 +39,13 @@
 - 右栏工作台页签：文件 / 侧聊 / 审阅 / 浏览器（shell 只给 AI 用：Agent 的命令走每会话常驻的 Rust shell，不提供人工终端页签）
 - 上下文用量真实 token 计数（未拿到 usage 时按字符估算并标 `≈`）
 
-**性能**
-- 代码搜索走 Rust sidecar（`native/agentscan`）：分层并行遍历 + 句柄 stat + 整文件预筛，2258 个文件 615ms → 92ms
-- 同一个二进制还提供 `glob` 子命令，把文件匹配从主进程同步遍历改成异步子进程
+**性能（原生 Rust 部件，缺失时全部自动回落纯 JS，功能不受影响）**
+- 代码搜索走 `native/agentscan`：分层并行遍历 + 句柄 stat + 整文件预筛，2258 个文件 615ms → 92ms；
+  `glob` 与 `tree` 同样原生；常驻会话（`--serve`）省掉每次 ~10ms 进程启动（tree 19ms → ~3ms）
+- 命令执行走 `native/agentshell`：从零实现的完整 shell（词法/管道/重定向/通配/内建），
+  AI 的 `run_command` 每会话一个常驻 `--serve` 进程（`cd`/`export` 跨调用保留）
+- diff / 审阅走 `native/agentcore`：LCS 动态规划、hunk 切分与统一 diff 渲染在常驻子进程里算
+  （1200 行 3% 改动 26ms → 6ms 级）；`read_file` 的二进制探测 + 行裁剪 + 行号格式化同样原生
 
 ---
 
@@ -72,12 +76,13 @@ npm run dist:win             # 打包 Windows 免安装目录版
 
 打包产物在 `apps/desktop/release/AGENT-Client-win32-x64/`，整个目录约 360MB（Electron 运行时占绝大部分），必须整目录拷贝。未做代码签名，首次运行会被 SmartScreen 拦一次。
 
-### 原生扫描器（可选）
+### 原生部件（可选）
 
-`agentscan` 是 Rust 写的，缺失时自动回落到纯 JS 实现，功能不受影响。
+`agentscan`（grep/glob/tree）、`agentshell`（内置 shell）、`agentcore`（diff/read）都是 Rust 写的，
+缺失时自动回落到纯 JS / 系统 shell，功能不受影响。
 
 ```bash
-npm run build:native         # 需要 Rust 工具链；产物 apps/desktop/native/bin/agentscan.exe
+npm run build:native         # 需要 Rust 工具链；产物 apps/desktop/native/bin/{agentscan,agentshell,agentcore}.exe
 ```
 
 ---
@@ -87,10 +92,12 @@ npm run build:native         # 需要 Rust 工具链；产物 apps/desktop/nativ
 ```
 apps/desktop             Electron 桌面端（GUI + Agent 运行时）
   electron/main.mjs      主进程：窗口、IPC、持久化、Agent 调度
-  electron/agent/        工具层、模型协议、浏览器、指纹、diff
+  electron/agent/        工具层、模型协议、浏览器、指纹、diff、原生客户端（native-core/native-scan/ai-shell）
   electron/preload.cjs   contextBridge → 渲染层 API
   src/                   React 18 + Vite + Tailwind（纯黑白双主题）
-  native/agentscan       Rust sidecar：grep / glob
+  native/agentscan       Rust：grep / glob / tree（--serve 常驻）
+  native/agentshell      Rust：完整 shell（-c / --serve / REPL）
+  native/agentcore       Rust：diff / read（--serve 常驻）
 apps/server              Fastify + sql.js 后端（可选，桌面端不依赖）
 packages/shared          共享类型
 ```
@@ -119,7 +126,8 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 
 | 命令 | 覆盖 |
 | --- | --- |
-| `node data/native-grep-parity.mjs` | 原生 grep/glob 与 JS 实现的命中集合逐条一致（27 项） |
+| `node data/native-grep-parity.mjs` | 原生 grep/glob 与 JS 实现的命中集合逐条一致（32 项） |
+| `node data/native-core-check.mjs` | 原生 diff/read/扫描会话与 JS 逐字段一致 + 回落与自动重启（43 项） |
 | `node scripts/probe-browser.mjs [exe]` | 浏览器多开、partition 隔离、每个 guest 的真实指纹值（24 项） |
 | `node data/browser-human-fingerprint-check.mjs` | 拟人轨迹/节奏、指纹自洽、会话解析（44 项） |
 | `node data/browser-capture-check.mjs` | 截图链路：CDP 优先、原生回落、双失败可读报错（17 项） |

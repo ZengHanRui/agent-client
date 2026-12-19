@@ -44,6 +44,8 @@ import { safePath, setChangeRecorder, setScanBinary, setShellBinary, workspaceTr
 import { isAllowedExternalUrl } from './url-guard.mjs';
 import { runBrowserTool, setBrowserEmitter } from './agent/browser.mjs';
 import { closeAiShell, closeAllAiShells, configureAiShell } from './agent/ai-shell.mjs';
+import { closeNativeCore, configureNativeCore } from './agent/native-core.mjs';
+import { closeNativeScan } from './agent/native-scan.mjs';
 import {
   activateSession as activateBrowserSession,
   bindGuest as bindBrowserGuest,
@@ -99,6 +101,13 @@ const SHELL_BIN = app.isPackaged
 setShellBinary(SHELL_BIN);
 // AI 的 run_command 走每线程常驻的 agentshell --serve 会话（cwd / env 跨调用保持）
 configureAiShell(SHELL_BIN);
+// 原生计算核心（diff / rebuild / read）：打包态 resources/bin，开发态 native/bin；
+// 缺失时各调用点自动回落纯 JS 实现
+configureNativeCore(
+  app.isPackaged
+    ? join(process.resourcesPath, 'bin', 'agentcore.exe')
+    : join(ROOT, 'native', 'bin', 'agentcore.exe'),
+);
 const DEV_URL = process.env.DESKTOP_DEV_URL ?? '';
 const SMOKE = process.argv.includes('--smoke');
 
@@ -1313,6 +1322,8 @@ app.on('before-quit', () => {
   quitting = true;
   closeAllMcp();
   closeAllAiShells();
+  closeNativeCore();
+  closeNativeScan();
   server?.stdin.end();
   server?.kill();
 });
