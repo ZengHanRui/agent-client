@@ -44,7 +44,7 @@ function AssistantMessage({
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1200);
           }}
-          className="ml-auto flex items-center gap-1 text-2xs text-faint opacity-0 transition-opacity hover:text-ink group-hover:opacity-100"
+          className="ml-auto flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
         >
           {copied ? <Check size={11} /> : <Copy size={11} />}
           {copied ? '已复制' : '复制'}
@@ -54,7 +54,7 @@ function AssistantMessage({
           data-quote-message
           title="引用这段回复，并补充你的问题"
           onClick={() => quoteMessage(item.text, turnId, false)}
-          className="flex items-center gap-1 text-2xs text-faint opacity-0 transition-opacity hover:text-ink group-hover:opacity-100"
+          className="flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
         >
           <Quote size={11} />
           引用
@@ -64,7 +64,7 @@ function AssistantMessage({
           data-followup-message
           title="就这段回复追问（自动带引用并聚焦输入框）"
           onClick={() => quoteMessage(item.text, turnId, true)}
-          className="flex items-center gap-1 text-2xs text-faint opacity-0 transition-opacity hover:text-ink group-hover:opacity-100"
+          className="flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
         >
           <CornerUpLeft size={11} />
           追问
