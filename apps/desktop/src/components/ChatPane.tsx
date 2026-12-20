@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, CornerUpLeft, Quote } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { ActivityGroup } from './ActivityGroup';
@@ -260,22 +260,66 @@ export function ChatPane() {
   const notice = useAppStore((state) => state.notice);
   const clearError = useAppStore((state) => state.clearError);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // 是否「贴底」：打开/切换会话、出现新回合时置 true；用户手动往上翻超过阈值后置 false。
+  // 以前只在「变化前已经接近底部」时才滚动，首屏/切换会话时 scrollTop=0 永远不满足条件，
+  // 于是每次重进都停在最顶上，要手动一路滑到底。
+  const pinnedRef = useRef(true);
+  const lastTurnIdRef = useRef<string | null>(null);
 
   const turns = useMemo(
     () => (activeThreadId ? turnsByThread[activeThreadId] ?? [] : []),
     [activeThreadId, turnsByThread],
   );
+  const hasTurns = turns.length > 0;
 
+  const scrollToBottom = () => {
+    const element = scrollRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  };
+
+  // 打开/切换会话：直接定位到最新消息（下一帧再补一次，等首屏布局稳定）
+  useLayoutEffect(() => {
+    pinnedRef.current = true;
+    lastTurnIdRef.current = null;
+    scrollToBottom();
+    const raf = requestAnimationFrame(() => {
+      if (pinnedRef.current) scrollToBottom();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeThreadId]);
+
+  // 内容变化：出现新回合（发送消息 / 历史加载完成）或贴底状态下流式输出 → 保持贴底
+  useLayoutEffect(() => {
+    const lastId = turns[turns.length - 1]?.id ?? null;
+    const isNewTurn = lastId !== lastTurnIdRef.current;
+    lastTurnIdRef.current = lastId;
+    if (isNewTurn) pinnedRef.current = true;
+    if (pinnedRef.current) scrollToBottom();
+  }, [turns]);
+
+  // 懒加载 Markdown / 代码块渲染完成后内容会被撑高：ResizeObserver 在贴底状态下继续贴底
   useEffect(() => {
     const element = scrollRef.current;
+    const content = contentRef.current;
+    if (!element || !content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasTurns]);
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
     if (!element) return;
-    const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 220;
-    if (nearBottom) element.scrollTop = element.scrollHeight;
-  }, [turns]);
+    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+    pinnedRef.current = distance < 120;
+  };
 
   return (
     <main className="flex min-w-0 flex-1 flex-col bg-canvas">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         {connection === 'error' && (
           <div className="mb-4 rounded-card border border-ink/25 bg-ink/5 px-3 py-2 text-xs text-ink">
             无法连接 app-server：{error ?? '未知错误'}
@@ -284,7 +328,7 @@ export function ChatPane() {
         {turns.length === 0 ? (
           <EmptyState />
         ) : (
-          <div className="mx-auto w-full max-w-[680px]">
+          <div ref={contentRef} className="mx-auto w-full max-w-[680px]">
             {turns.map((turn) => (
               <TurnView key={turn.id} turn={turn} />
             ))}
