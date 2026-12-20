@@ -6,7 +6,6 @@ import { dirname, join, resolve } from 'node:path';
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { applyTopmost } from './topmost.mjs';
-import { runSmoke } from './smoke.mjs';
 import { initMainLog, logMain } from './main-log.mjs';
 import {
   KINDS,
@@ -260,6 +259,9 @@ function startAppServer() {
 }
 
 function request(method, params) {
+  // Mock app-server 按需启动：真实模式与只走本地 IPC 的启动阶段完全不需要这个子进程，
+  // 懒启动省掉每次开客户端都起一个 Electron-as-node 子进程的开销（冷启动几百毫秒）
+  if (!server) server = startAppServer();
   if (!server?.stdin.writable) return Promise.reject(new Error('app-server not ready'));
   reqId += 1;
   const id = reqId;
@@ -689,6 +691,13 @@ async function runSideChat(params) {
 
 /** 真实模式优先处理回合，其余请求照旧转发给 Mock app-server。 */
 async function handleRequest(method, params) {
+  // 握手是静态能力声明，本地直接回：渲染层启动时的第一个请求不必等 app-server 子进程
+  if (method === 'initialize') {
+    return {
+      serverInfo: { name: 'agent-client', version: '0.1.0' },
+      capabilities: { threads: true, turns: true, streaming: true, workbench: true },
+    };
+  }
   if (method === 'sidechat/send') return runSideChat(params);
   if (isRealReady()) {
     if (method === 'thread/list') {
@@ -745,6 +754,8 @@ function createWindow() {
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 16 },
     backgroundColor: '#0a0a0a',
+    // 打包态任务栏/窗口图标来自 exe 资源（打包时写入 build/icon.ico）；开发态显式指定
+    icon: app.isPackaged ? undefined : join(ROOT, 'build', 'icon.png'),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -835,46 +846,50 @@ function createWindow() {
   if (SMOKE) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(() => {
-        void runSmoke({
-          win,
-          ROOT,
-          sleep,
-          captureWithRetry,
-          measureChroma,
-          ensureMockUpstream,
-          switchTheme,
-          applyFloating,
-          applyAlwaysOnTop,
-          snapshotState,
-          runModelProbe,
-          runBrowserTool,
-          requestConfig,
-          saveGlobalSettings,
-          setAgentWorkspace,
-          createAgentThread,
-          getAgentThread,
-          threadView,
-          workspaceTree,
-          startRealTurn,
-          sendToRenderer,
-          smokeFrames,
-          mainErrors,
-          getLastActiveThreadId: () => lastActiveThreadId,
-          errorText,
-          addMcpServer,
-          connectMcp,
-          callMcpTool,
-          removeMcpServer,
-        });
+        // smoke 模块只在冒烟模式才加载（约 1250 行），不拖慢正常启动的模块解析
+        void import('./smoke.mjs').then(({ runSmoke }) =>
+          runSmoke({
+            win,
+            ROOT,
+            sleep,
+            captureWithRetry,
+            measureChroma,
+            ensureMockUpstream,
+            switchTheme,
+            applyFloating,
+            applyAlwaysOnTop,
+            snapshotState,
+            runModelProbe,
+            runBrowserTool,
+            requestConfig,
+            saveGlobalSettings,
+            setAgentWorkspace,
+            createAgentThread,
+            getAgentThread,
+            threadView,
+            workspaceTree,
+            startRealTurn,
+            sendToRenderer,
+            smokeFrames,
+            mainErrors,
+            getLastActiveThreadId: () => lastActiveThreadId,
+            errorText,
+            addMcpServer,
+            connectMcp,
+            callMcpTool,
+            removeMcpServer,
+          }),
+        );
       }, Number(process.env.SMOKE_DELAY ?? 5200));
     });
   }
 }
 
 app.whenReady().then(() => {
-  initMainLog(join(app.getPath('userData'), 'logs'));
-  server = startAppServer();
+  // 先建窗口开始加载页面（启动耗时大头是渲染层首屏）；日志随后初始化，
+  // Mock app-server 改成按需懒启动（见 request()），正常启动不再起那个子进程
   createWindow();
+  initMainLog(join(app.getPath('userData'), 'logs'));
 
   ipcMain.handle('app-server:request', (_event, { method, params }) => handleRequest(method, params));
 

@@ -46,6 +46,8 @@
   AI 的 `run_command` 每会话一个常驻 `--serve` 进程（`cd`/`export` 跨调用保留）
 - diff / 审阅走 `native/agentcore`：LCS 动态规划、hunk 切分与统一 diff 渲染在常驻子进程里算
   （1200 行 3% 改动 26ms → 6ms 级）；`read_file` 的二进制探测 + 行裁剪 + 行号格式化同样原生
+- 启动首屏：Markdown/shiki 与设置弹窗懒加载（首屏预加载 JS 1.06MB → ~480KB），
+  Mock app-server 按需懒启动、握手本地直回（热启动到会话内容 ~0.5s）
 
 ---
 
@@ -128,6 +130,7 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 | --- | --- |
 | `node data/native-grep-parity.mjs` | 原生 grep/glob 与 JS 实现的命中集合逐条一致（32 项） |
 | `node data/native-core-check.mjs` | 原生 diff/read/扫描会话与 JS 逐字段一致 + 回落与自动重启（43 项） |
+| `node scripts/probes/probe-startup.mjs <exe>` | 启动耗时拆解：CDP 就绪 / 导航 / 侧栏 / 输入栏 / 会话内容各里程碑（ms） |
 | `node scripts/probe-browser.mjs [exe]` | 浏览器多开、partition 隔离、每个 guest 的真实指纹值（24 项） |
 | `node data/browser-human-fingerprint-check.mjs` | 拟人轨迹/节奏、指纹自洽、会话解析（44 项） |
 | `node data/browser-capture-check.mjs` | 截图链路：CDP 优先、原生回落、双失败可读报错（17 项） |

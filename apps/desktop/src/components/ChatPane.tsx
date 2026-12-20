@@ -1,11 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, CornerUpLeft, Quote, SquareTerminal } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { ActivityGroup } from './ActivityGroup';
-import { Markdown } from './Markdown';
 import { Composer } from './Composer';
 import { cx, formatDuration, formatTokens } from '../lib/utils';
 import type { MessageItem, Turn } from '../types';
+
+/**
+ * Markdown 组件带着 shiki 核心与常用语言语法（约 126KB JS），首屏用不到：
+ * 懒加载后它不再进入启动关键路径（不再被 index.html 预加载），
+ * 等真正渲染助手正文时再加载本地 chunk；加载期间先用纯文本占位。
+ */
+const Markdown = lazy(() =>
+  import('./Markdown').then((module) => ({ default: module.Markdown })),
+);
 
 function UserBubble({ item }: { item: MessageItem }) {
   return (
@@ -71,7 +79,13 @@ function AssistantMessage({
         </button>
       </div>
       <div className={cx(streaming && 'stream-caret')}>
-        <Markdown text={item.text} />
+        <Suspense
+          fallback={
+            <p className="my-2 whitespace-pre-wrap text-[13px] leading-[1.75] text-muted">{item.text}</p>
+          }
+        >
+          <Markdown text={item.text} />
+        </Suspense>
       </div>
     </div>
   );
