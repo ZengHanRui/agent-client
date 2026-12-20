@@ -939,17 +939,32 @@ export async function runSmoke(ctx) {
                 sideError,
               };
             },
-            // 回复下方精简：只保留「复制」，不再有「引用 / 追问」按钮
+            // 回复下方精简：每轮只在末尾有一个「复制」，不再有「引用 / 追问」按钮
             replyMenuProbe: async () => {
               return win.webContents.executeJavaScript(`(() => {
-                const buttons = [...document.querySelectorAll('[data-turn-id] button')];
-                const labels = buttons.map((b) => b.textContent.trim());
+                const turns = [...document.querySelectorAll('[data-turn-id]')];
+                const labels = [...document.querySelectorAll('[data-turn-id] button')].map((b) =>
+                  b.textContent.trim(),
+                );
+                const perTurn = turns.map((t) => {
+                  const copies = t.querySelectorAll('[data-copy-reply]');
+                  const messages = t.querySelectorAll('.group.ml-9');
+                  const copy = copies[0];
+                  // 复制按钮必须排在最后一个助手消息之后
+                  const afterLast = copy && messages.length > 0
+                    ? Boolean(messages[messages.length - 1].compareDocumentPosition(copy) & 4)
+                    : null;
+                  return { copies: copies.length, messages: messages.length, afterLast };
+                });
                 return {
                   hasQuote: Boolean(document.querySelector('[data-quote-message]')),
                   hasFollowup: Boolean(document.querySelector('[data-followup-message]')),
-                  copyCount: labels.filter((t) => t === '复制' || t === '已复制').length,
+                  copyCount: document.querySelectorAll('[data-copy-reply]').length,
+                  copyLabelCount: labels.filter((t) => t === '复制' || t === '已复制').length,
                   quoteLabel: labels.filter((t) => t === '引用').length,
                   followupLabel: labels.filter((t) => t === '追问').length,
+                  turnCount: turns.length,
+                  perTurn,
                 };
               })()`);
             },

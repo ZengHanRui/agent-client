@@ -32,23 +32,8 @@ function AssistantMessage({
   item: MessageItem;
   streaming: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
   return (
     <div className="group ml-9 max-w-[720px]">
-      <div className="mb-1 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard.writeText(item.text);
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1200);
-          }}
-          className="ml-auto flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
-        >
-          {copied ? <Check size={11} /> : <Copy size={11} />}
-          {copied ? '已复制' : '复制'}
-        </button>
-      </div>
       <div className={cx(streaming && 'stream-caret')}>
         <Suspense
           fallback={
@@ -58,6 +43,28 @@ function AssistantMessage({
           <Markdown text={item.text} />
         </Suspense>
       </div>
+    </div>
+  );
+}
+
+/** 一轮回复末尾唯一的「复制」：把该轮所有助手分段拼起来一次复制走。 */
+function CopyReplyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="ml-9 mt-1.5 flex">
+      <button
+        type="button"
+        data-copy-reply
+        onClick={() => {
+          void navigator.clipboard.writeText(text);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1200);
+        }}
+        className="ml-auto flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
+      >
+        {copied ? <Check size={11} /> : <Copy size={11} />}
+        {copied ? '已复制' : '复制'}
+      </button>
     </div>
   );
 }
@@ -86,6 +93,9 @@ function TurnView({ turn }: { turn: Turn }) {
           />
         ))}
       </div>
+      {!streaming && messages.length > 0 && (
+        <CopyReplyButton text={messages.map((message) => message.text).join('\n\n')} />
+      )}
       {turn.status === 'failed' && (
         <div
           className="ml-9 mt-2 rounded-card border border-ink/30 bg-panel px-3 py-2.5"
