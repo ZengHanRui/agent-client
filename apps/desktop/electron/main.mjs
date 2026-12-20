@@ -1,6 +1,7 @@
 import { BrowserWindow, app, dialog, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { appendFileSync, existsSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
@@ -86,6 +87,8 @@ import {
 } from './plugins.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+// 版本号单一来源：apps/desktop/package.json（打包后在 app.asar/package.json）
+const APP_VERSION = String(createRequire(import.meta.url)('../package.json').version ?? '0.0.0');
 const ROOT = resolve(__dirname, '..');
 // 原生扫描器：打包态在 resources/bin，开发态在 native/bin；不存在就自动走 JS 实现
 setScanBinary(
@@ -813,7 +816,7 @@ async function handleRequest(method, params) {
   // 握手是静态能力声明，本地直接回：渲染层启动时的第一个请求不必等 app-server 子进程
   if (method === 'initialize') {
     return {
-      serverInfo: { name: 'agent-client', version: '0.1.0' },
+      serverInfo: { name: 'agent-client', version: APP_VERSION },
       capabilities: { threads: true, turns: true, streaming: true, workbench: true },
     };
   }

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore, type SettingsSection } from '../store/useAppStore';
+import desktopPkg from '../../package.json';
 import type { PermissionMode, ReasoningEffort } from '../types';
 import { ProviderEditor, ProviderList } from './ProviderPanel';
 import { EFFORT_OPTIONS, PERMISSION_OPTIONS, OptionMenu } from './ComposerMenus';
@@ -703,7 +704,9 @@ export function SettingsDialog() {
                 <div className="mt-2 space-y-1.5 rounded-card border border-line bg-canvas px-3 py-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-muted">版本</span>
-                    <span className="font-mono text-ink">0.1.0</span>
+                    <span className="font-mono text-ink" data-app-version>
+                      {desktopPkg.version}
+                    </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted">平台</span>

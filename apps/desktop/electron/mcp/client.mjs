@@ -7,6 +7,9 @@
  * 生命周期：懒启动（第一次用到才拉起子进程），空闲 5 分钟自动退出，进程异常退出会标记为 error。
  */
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const APP_VERSION = String(createRequire(import.meta.url)('../../package.json').version ?? '0.0.0');
 
 const PROTOCOL_VERSION = '2024-11-05';
 const IDLE_MS = 5 * 60 * 1000;
@@ -68,7 +71,7 @@ export class McpClient {
       await this.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        clientInfo: { name: 'agent-client-desktop', version: '0.1.0' },
+        clientInfo: { name: 'agent-client-desktop', version: APP_VERSION },
       });
       this.notify('notifications/initialized', {});
       const listed = await this.request('tools/list', {});

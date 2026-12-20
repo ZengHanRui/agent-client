@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import desktopPkg from '../../package.json';
 import { bridge } from '../lib/bridge';
 import { PROJECTS, THREADS } from '../../shared/mock-engine.mjs';
 import type {
@@ -589,7 +590,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
       try {
         await bridge.request('initialize', {
-          clientInfo: { name: 'codex-desktop', version: '0.1.0' },
+          clientInfo: { name: 'codex-desktop', version: desktopPkg.version },
         });
         const { threads } = await bridge.request<{ threads: Thread[] }>('thread/list');
         set({ threads, connection: 'ready' });

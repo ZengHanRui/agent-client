@@ -85,6 +85,18 @@ npm run dist:win             # 打包 Windows 免安装目录版
 
 打包产物在 `apps/desktop/release/AGENT-Client-win32-x64/`，整个目录约 360MB（Electron 运行时占绝大部分），必须整目录拷贝。未做代码签名，首次运行会被 SmartScreen 拦一次。
 
+### 发布新版本
+
+版本号单一来源是 `apps/desktop/package.json`（主进程 / 渲染层 / MCP client / 关于页都读它），**每次发新 Release 都要升版本、打新 tag，不再覆盖旧 tag 或旧资产**：
+
+```bash
+npm run version:bump -- 0.2.1     # 同步根/workspace/package-lock 版本号
+npm run build && npm run dist:win
+# 把 release/AGENT-Client-win32-x64 压成 release/AGENT-Client-<version>-win32-x64.zip
+git tag -a v<version> -m "v<version>" && git push origin refs/tags/v<version>
+# 在 GitHub 创建新 Release v<version> 并上传对应 zip
+```
+
 ### 原生部件（可选）
 
 `agentscan`（grep/glob/tree）、`agentshell`（内置 shell）、`agentcore`（diff/read）都是 Rust 写的，

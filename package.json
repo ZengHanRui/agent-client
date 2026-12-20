@@ -1,6 +1,6 @@
 {
   "name": "agent-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "packageManager": "npm@10.8.2",
@@ -39,6 +39,7 @@
     "verify:research": "node --import tsx scripts/verify-research.mjs",
     "verify:all": "bash scripts/verify-all.sh",
     "check": "node scripts/check.mjs",
+    "version:bump": "node scripts/bump-version.mjs",
     "test": "bash scripts/verify-all.sh",
     "deps:restore": "node scripts/restore-deps.mjs",
     "deps:check": "node scripts/restore-deps.mjs --check",

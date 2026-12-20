@@ -1,4 +1,5 @@
 import type { AppServerEvent, DesktopApi } from '../types';
+import desktopPkg from '../../package.json';
 import {
   createThread,
   getThread,
@@ -33,7 +34,7 @@ class BrowserAppServer {
     switch (method) {
       case 'initialize':
         return {
-          serverInfo: { name: 'browser-mock-codex-app-server', version: '0.1.0' },
+          serverInfo: { name: 'browser-mock-codex-app-server', version: desktopPkg.version },
           capabilities: { threads: true, turns: true, streaming: true, workbench: true },
         } as T;
       case 'thread/list':
