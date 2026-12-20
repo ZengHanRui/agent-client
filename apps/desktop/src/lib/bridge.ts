@@ -170,6 +170,24 @@ export const bridge: DesktopApi = window.codexDesktop ?? {
     removeProvider: async () => ({ ok: false, error: '浏览器预览不支持删除提供商，请使用桌面端' }),
     selectProvider: async () => ({ ok: false, error: '浏览器预览不支持切换提供商，请使用桌面端' }),
   },
+  ui: {
+    getZoom: async () => {
+      try {
+        return { factor: Number(localStorage.getItem('codex-ui-scale')) || 1 };
+      } catch {
+        return { factor: 1 };
+      }
+    },
+    // 浏览器预览：用 CSS zoom 近似实现文字大小（桌面端走主进程 webContents.setZoomFactor）
+    setZoom: async (factor) => {
+      try {
+        document.documentElement.style.setProperty('zoom', String(factor));
+      } catch {
+        /* 忽略 */
+      }
+      return { ok: true, factor };
+    },
+  },
   window: {
     state: async () => ({ alwaysOnTop: false, floating: false, maximized: false, platform: 'web' }),
     setAlwaysOnTop: async () => ({ alwaysOnTop: false, floating: false, maximized: false, platform: 'web' }),

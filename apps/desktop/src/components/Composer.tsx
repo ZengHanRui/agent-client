@@ -648,7 +648,7 @@ export function Composer() {
             dataOption={(value) => `workspace-${value}`}
             trigger={
               <span className="flex items-center gap-1.5" data-composer-workspace>
-                <Folder size={11} className="shrink-0 text-faint" />
+                <Folder size={12} className="shrink-0 text-muted" />
                 <span className="max-w-[200px] truncate">{workspaceName ?? '选择目录'}</span>
               </span>
             }
@@ -661,21 +661,21 @@ export function Composer() {
         {/* 提示只在没输入时露面，开始打字就淡出，不占视觉 */}
         <p
           className={cx(
-            'mt-1.5 flex items-center gap-2.5 px-1 text-[10px] leading-4 text-faint transition-opacity duration-200',
+            'mt-1.5 flex items-center gap-2.5 px-1 text-xs leading-5 text-muted transition-opacity duration-200',
             value || running ? 'opacity-0' : 'opacity-100',
           )}
         >
           <span>
-            <kbd className="font-mono">Enter</kbd> 发送
+            <kbd className="font-mono text-ink/80">Enter</kbd> 发送
           </span>
           <span>
-            <kbd className="font-mono">Shift+Enter</kbd> 换行
+            <kbd className="font-mono text-ink/80">Shift+Enter</kbd> 换行
           </span>
           <span>
-            <kbd className="font-mono">/</kbd> 命令
+            <kbd className="font-mono text-ink/80">/</kbd> 命令
           </span>
           <span>
-            <kbd className="font-mono">@</kbd> 上下文
+            <kbd className="font-mono text-ink/80">@</kbd> 上下文
           </span>
         </p>
       </div>

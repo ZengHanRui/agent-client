@@ -333,6 +333,11 @@ export interface DesktopApi {
   approval: {
     respond(id: string, verdict: 'allow' | 'deny'): Promise<{ ok: boolean }>;
   };
+  /** 界面缩放（文字大小）：立即生效并持久化到主进程 ui-settings.json */
+  ui: {
+    getZoom(): Promise<{ factor: number }>;
+    setZoom(factor: number): Promise<{ ok: boolean; factor: number }>;
+  };
   shell: {
     openExternal(url: string): Promise<{ ok: boolean }>;
   };

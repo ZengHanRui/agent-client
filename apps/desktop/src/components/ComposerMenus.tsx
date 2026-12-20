@@ -127,7 +127,7 @@ export function OptionMenu<T extends string>({
         type="button"
         data-menu-trigger={dataTrigger}
         onClick={() => setOpen((wasOpen) => !wasOpen)}
-        className="flex h-7 w-full items-center justify-between gap-1 rounded-md px-1.5 text-2xs text-muted transition-colors hover:bg-raised hover:text-ink"
+        className="flex h-7 w-full items-center justify-between gap-1 rounded-md px-1.5 text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
       >
         {trigger}
         <ChevronDown size={10} className="shrink-0" />
@@ -197,7 +197,7 @@ export function PermissionMenu() {
       dataOption={(value) => `permission-${value}`}
       trigger={
         <span className="flex items-center gap-1.5">
-          <ShieldCheck size={11} className="shrink-0 text-faint" />
+          <ShieldCheck size={12} className="shrink-0 text-muted" />
           <span className="truncate">{meta.longLabel}</span>
         </span>
       }
@@ -232,7 +232,7 @@ export function EffortMenu() {
         data-effort-trigger
         title="思考强度"
         onClick={() => setOpen((value) => !value)}
-        className="group flex h-7 items-center gap-1 rounded-[6px] px-1.5 text-xs text-faint transition-colors hover:bg-raised hover:text-ink"
+        className="group flex h-7 items-center gap-1 rounded-[6px] px-1.5 text-xs text-muted transition-colors hover:bg-raised hover:text-ink"
       >
         {EFFORT_OPTIONS.find((option) => option.value === current)?.label ?? '自动'}
         <ChevronDown size={9} className="opacity-0 transition-opacity group-hover:opacity-100" />

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { appendFileSync, existsSync, readFileSync, statSync, watch } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, watch, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { applyTopmost } from './topmost.mjs';
 import { initMainLog, logMain } from './main-log.mjs';
@@ -157,6 +157,34 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let quitting = false;
 const mainErrors = [];
+
+// ── 界面缩放（文字大小）：持久化在 userData/ui-settings.json，启动时直接作为窗口初始 zoomFactor ──
+const UI_SCALE_MIN = 0.8;
+const UI_SCALE_MAX = 1.6;
+function clampUiScale(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(n * 100) / 100));
+}
+function readUiScale() {
+  try {
+    const raw = JSON.parse(readFileSync(join(app.getPath('userData'), 'ui-settings.json'), 'utf8'));
+    return clampUiScale(raw?.uiScale ?? 1);
+  } catch {
+    return 1;
+  }
+}
+function writeUiScale(uiScale) {
+  try {
+    writeFileSync(
+      join(app.getPath('userData'), 'ui-settings.json'),
+      `${JSON.stringify({ uiScale }, null, 2)}\n`,
+      'utf8',
+    );
+  } catch {
+    /* 写不进去不影响当前会话 */
+  }
+}
 
 // ── 工作区实时监听：右栏文件列表不靠刷新按钮，文件变化后自动更新 ──
 let workspaceWatcher = null;
@@ -852,6 +880,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      // 用户自定义的文字大小（整个界面缩放）：启动第一帧就按保存值渲染，避免闪一下再放大
+      zoomFactor: readUiScale(),
       // 冒烟要在不显示窗口的前提下截图，必须保持「隐藏也合成」。
       paintWhenInitiallyHidden: true,
       // 浏览页签用内嵌 webview
@@ -983,6 +1013,19 @@ app.whenReady().then(() => {
   initMainLog(join(app.getPath('userData'), 'logs'));
 
   ipcMain.handle('app-server:request', (_event, { method, params }) => handleRequest(method, params));
+
+  // 文字大小（界面缩放）：主进程的 ui-settings.json 是唯一真源（启动时已作为 zoomFactor 生效）
+  ipcMain.handle('ui:get-zoom', () => ({ factor: readUiScale() }));
+  ipcMain.handle('ui:set-zoom', (_event, payload) => {
+    const factor = clampUiScale(payload?.factor);
+    writeUiScale(factor);
+    try {
+      if (win && !win.isDestroyed()) win.webContents.setZoomFactor(factor);
+    } catch {
+      /* 窗口已销毁：下次启动会按保存值生效 */
+    }
+    return { ok: true, factor };
+  });
 
   initAgentState(app.getPath('userData'));
   initMcp(app.getPath('userData'), {

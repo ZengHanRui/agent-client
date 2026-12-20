@@ -44,6 +44,8 @@ export function SettingsDialog() {
   const setOpen = useAppStore((state) => state.setSettingsOpen);
   const theme = useAppStore((state) => state.theme);
   const setTheme = useAppStore((state) => state.setTheme);
+  const uiScale = useAppStore((state) => state.uiScale);
+  const setUiScale = useAppStore((state) => state.setUiScale);
   const connection = useAppStore((state) => state.connection);
   const threads = useAppStore((state) => state.threads);
   const alwaysOnTop = useAppStore((state) => state.alwaysOnTop);
@@ -607,9 +609,49 @@ export function SettingsDialog() {
                     );
                   })}
                 </div>
-                <p className="mt-2 text-2xs leading-4 text-faint">
+                <p className="mt-2 text-xs leading-5 text-muted">
                   只有黑白两套，界面不含任何彩色；偏好存在本地 localStorage。
                 </p>
+
+                <div className="mt-5 rounded-card border border-line bg-canvas px-3 py-2.5" data-ui-scale-section>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-ink">文字大小</span>
+                    <span className="font-mono text-2xs text-muted" data-ui-scale-value>
+                      {Math.round(uiScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { value: 0.9, label: '小' },
+                        { value: 1, label: '标准' },
+                        { value: 1.15, label: '大' },
+                        { value: 1.3, label: '特大' },
+                      ] as const
+                    ).map((item) => {
+                      const active = Math.abs(uiScale - item.value) < 0.01;
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          data-ui-scale={item.value}
+                          onClick={() => void setUiScale(item.value)}
+                          className={cx(
+                            'rounded-card border px-2 py-1.5 text-xs transition-colors',
+                            active
+                              ? 'border-ink/60 bg-raised text-ink'
+                              : 'border-line bg-canvas text-muted hover:border-ink/30 hover:text-ink',
+                          )}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-muted">
+                    调整整个界面与文字大小，立即生效并保存，重启后保持。
+                  </p>
+                </div>
               </div>
             )}
 

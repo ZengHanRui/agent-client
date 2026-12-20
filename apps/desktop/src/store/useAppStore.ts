@@ -49,6 +49,8 @@ interface AppState {
   alwaysOnTop: boolean;
   floating: boolean;
   theme: Theme;
+  /** 界面缩放（文字大小）：0.8–1.6，默认 1；持久化到主进程 ui-settings.json + localStorage */
+  uiScale: number;
   settingsOpen: boolean;
   modelManagerOpen: boolean;
   modelConfig: ModelConfigView | null;
@@ -92,6 +94,7 @@ interface AppState {
   toggleAlwaysOnTop: () => Promise<void>;
   toggleFloating: () => Promise<void>;
   setTheme: (theme: Theme) => void;
+  setUiScale: (factor: number) => Promise<void>;
   setSettingsOpen: (open: boolean) => void;
   /** 打开设置并直接落到指定分区（侧栏能力入口用） */
   openSettings: (section?: SettingsSection) => void;
@@ -188,6 +191,21 @@ const pendingPrompts = new Map<string, string>();
 let booted = false;
 let unsubscribed = false;
 let workspaceReloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+const UI_SCALE_MIN = 0.8;
+const UI_SCALE_MAX = 1.6;
+function clampUiScale(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value * 100) / 100));
+}
+function readStoredUiScale(): number {
+  try {
+    const raw = Number(localStorage.getItem('codex-ui-scale'));
+    return raw > 0 ? clampUiScale(raw) : 1;
+  } catch {
+    return 1;
+  }
+}
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
@@ -512,6 +530,7 @@ export const useAppStore = create<AppState>((set, get) => {
     alwaysOnTop: false,
     floating: false,
     theme: (localStorage.getItem('codex-theme') as Theme) ?? 'dark',
+    uiScale: readStoredUiScale(),
     settingsOpen: false,
     modelManagerOpen: false,
     modelConfig: null,
@@ -544,6 +563,22 @@ export const useAppStore = create<AppState>((set, get) => {
     async init() {
       const theme = get().theme;
       applyTheme(theme);
+      // 主进程 ui-settings.json 是文字大小的真源（启动第一帧已按它渲染）：
+      // 界面状态以它为准，同时回写 localStorage（硬杀进程时 localStorage 可能还没落盘）
+      void bridge.ui
+        .getZoom()
+        .then((result) => {
+          const factor = clampUiScale(Number(result?.factor ?? 1));
+          try {
+            localStorage.setItem('codex-ui-scale', String(factor));
+          } catch {
+            /* 忽略 */
+          }
+          if (Math.abs(factor - get().uiScale) > 0.001) set({ uiScale: factor });
+        })
+        .catch(() => {
+          /* 读取失败保持 localStorage 的值 */
+        });
       if (booted) return;
       booted = true;
 
@@ -716,6 +751,16 @@ export const useAppStore = create<AppState>((set, get) => {
     setTheme(theme) {
       applyTheme(theme);
       set({ theme });
+    },
+    async setUiScale(factor) {
+      const next = clampUiScale(Number(factor));
+      try {
+        localStorage.setItem('codex-ui-scale', String(next));
+      } catch {
+        /* 隐私模式等写不进去也不影响本次生效 */
+      }
+      set({ uiScale: next });
+      await bridge.ui.setZoom(next);
     },
     setSettingsOpen(open) {
       set({ settingsOpen: open });

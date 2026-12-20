@@ -47,6 +47,10 @@ contextBridge.exposeInMainWorld('codexDesktop', {
   approval: {
     respond: (id, verdict) => ipcRenderer.invoke('approval:respond', { id, verdict }),
   },
+  ui: {
+    getZoom: () => ipcRenderer.invoke('ui:get-zoom'),
+    setZoom: (factor) => ipcRenderer.invoke('ui:set-zoom', { factor }),
+  },
   review: {
     list: () => ipcRenderer.invoke('review:list'),
     decide: (id, decisions) => ipcRenderer.invoke('review:decide', { id, decisions }),
