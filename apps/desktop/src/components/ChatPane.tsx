@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, CornerUpLeft, Quote, SquareTerminal } from 'lucide-react';
+import { Check, Copy, CornerUpLeft, Quote } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { ActivityGroup } from './ActivityGroup';
 import { Composer } from './Composer';
@@ -39,12 +39,6 @@ function AssistantMessage({
   return (
     <div className="group ml-9 max-w-[720px]">
       <div className="mb-1 flex items-center gap-2">
-        <span className="grid h-5 w-5 place-items-center rounded-[5px] border border-line bg-raised text-muted">
-          <SquareTerminal size={11} />
-        </span>
-        <span className="text-2xs font-medium text-muted">Codex</span>
-        <span className="text-2xs text-faint">·</span>
-        <span className="text-2xs text-faint">{streaming ? '生成中' : '已完成'}</span>
         <button
           type="button"
           onClick={() => {

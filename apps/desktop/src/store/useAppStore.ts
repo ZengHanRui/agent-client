@@ -187,6 +187,7 @@ interface AppState {
 const pendingPrompts = new Map<string, string>();
 let booted = false;
 let unsubscribed = false;
+let workspaceReloadTimer: ReturnType<typeof setTimeout> | null = null;
 
 function applyTheme(theme: Theme) {
   const root = document.documentElement;
@@ -261,6 +262,20 @@ export const useAppStore = create<AppState>((set, get) => {
     const params = frame.params as Record<string, unknown>;
     const threadId = String(params?.threadId ?? '');
     switch (frame.method) {
+      case 'workspace/changed': {
+        // 主进程 fs.watch 监听到工作区文件变化（含 AI 写文件/删文件/改目录）：
+        // 去抖后自动重载文件树，右栏文件列表实时更新，不需要刷新按钮
+        const changed = String(params?.workspace ?? '');
+        const current = get().workspacePath;
+        if (!changed || !current || changed === current) {
+          if (workspaceReloadTimer) clearTimeout(workspaceReloadTimer);
+          workspaceReloadTimer = setTimeout(() => {
+            workspaceReloadTimer = null;
+            void get().loadWorkspace();
+          }, 150);
+        }
+        break;
+      }
       case 'thread/started': {
         const thread = params.thread as Thread;
         set((state) => ({ threads: [thread, ...state.threads.filter((t) => t.id !== thread.id)] }));
@@ -1097,13 +1112,21 @@ export const useAppStore = create<AppState>((set, get) => {
       const history = get().sideMessages;
       const nextUser = { id: `side_u_${Date.now().toString(36)}`, role: 'user' as const, text: prompt };
       const assistantId = `side_a_${Date.now().toString(36)}`;
+      const threadId = get().activeThreadId ?? null;
+      // 主对话上下文：渲染层这份是即时快照（含正在流式的文本），主进程会再合并真实 thread 历史
       const context = get()
-        .turns[get().activeThreadId ?? '']
-        ?.slice(-3)
+        .turns[threadId ?? '']
+        ?.slice(-6)
         .flatMap((turn) => turn.items)
-        .map((item) => (item.type === 'message' || item.type === 'reasoning' ? item.text : ''))
+        .map((item) => {
+          if (item.type === 'message') return `${item.role === 'user' ? '用户' : '助手'}：${item.text}`;
+          if (item.type === 'command') return `命令：${item.command} → ${String(item.output ?? '').slice(0, 300)}`;
+          if (item.type === 'file_change') return `文件改动：${item.path}`;
+          return '';
+        })
+        .filter(Boolean)
         .join('\n')
-        .slice(-3000);
+        .slice(-6000);
 
       set((state) => ({
         sideMessages: [
@@ -1118,6 +1141,7 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         await bridge.request('sidechat/send', {
           id: assistantId,
+          threadId,
           messages: [...history, nextUser].map((message) => ({
             role: message.role,
             content: message.text,

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, watch } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { applyTopmost } from './topmost.mjs';
 import { initMainLog, logMain } from './main-log.mjs';
@@ -157,6 +157,59 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let quitting = false;
 const mainErrors = [];
+
+// ── 工作区实时监听：右栏文件列表不靠刷新按钮，文件变化后自动更新 ──
+let workspaceWatcher = null;
+let workspaceWatchTimer = null;
+let watchedWorkspace = null;
+
+function stopWorkspaceWatcher() {
+  if (workspaceWatchTimer) {
+    clearTimeout(workspaceWatchTimer);
+    workspaceWatchTimer = null;
+  }
+  try {
+    workspaceWatcher?.close();
+  } catch {
+    /* 已关闭 */
+  }
+  workspaceWatcher = null;
+  watchedWorkspace = null;
+}
+
+/**
+ * 监听当前工作区的文件变化（Windows 下 fs.watch recursive 可用），250ms 去抖后
+ * 发 `workspace/changed` 事件给渲染层，文件树自动重载。工作区目录被删/不可监听时静默放弃。
+ */
+function watchWorkspace(workspace) {
+  if (!workspace) {
+    stopWorkspaceWatcher();
+    return;
+  }
+  if (watchedWorkspace === workspace && workspaceWatcher) return;
+  stopWorkspaceWatcher();
+  try {
+    const watcher = watch(workspace, { recursive: true }, () => {
+      if (workspaceWatchTimer) clearTimeout(workspaceWatchTimer);
+      workspaceWatchTimer = setTimeout(() => {
+        workspaceWatchTimer = null;
+        sendToRenderer('app-server:event', {
+          jsonrpc: '2.0',
+          method: 'workspace/changed',
+          params: { workspace },
+        });
+      }, 250);
+    });
+    watcher.on('error', () => {
+      if (workspaceWatcher === watcher) stopWorkspaceWatcher();
+    });
+    workspaceWatcher = watcher;
+    watchedWorkspace = workspace;
+  } catch {
+    workspaceWatcher = null;
+    watchedWorkspace = null;
+  }
+}
 
 /**
  * 往渲染进程发消息。`win?.` 只能挡 null，挡不住「对象存在但已销毁」——
@@ -638,10 +691,43 @@ async function startRealTurn(params) {
  * 侧边对话：独立于主回合的一次性问答，不下发工具、不写文件。
  * 用同一个 provider，流式事件走 app-server:event，渲染层按 id 归属。
  */
+/**
+ * 把主界面某个对话的最近内容整理成纯文本，供侧聊引用。
+ * 优先用主进程里的真实 thread 历史（含工具调用与文件改动），比渲染层传来的片段完整。
+ */
+function sideChatTranscript(threadId, fallback = '') {
+  let thread = null;
+  if (threadId) {
+    try {
+      thread = getAgentThread(String(threadId));
+    } catch {
+      thread = null;
+    }
+  }
+  const lines = [];
+  const turns = Array.isArray(thread?.turns) ? thread.turns.slice(-6) : [];
+  for (const turn of turns) {
+    for (const item of turn.items ?? []) {
+      if (item.type === 'message' && String(item.text ?? '').trim()) {
+        lines.push(`${item.role === 'user' ? '用户' : '助手'}：${String(item.text).trim()}`);
+      } else if (item.type === 'command') {
+        lines.push(`命令：${item.command} → ${String(item.output ?? '').replace(/\s+/g, ' ').slice(0, 400)}`);
+      } else if (item.type === 'file_change') {
+        lines.push(`文件改动：${item.path}（+${item.additions ?? 0} −${item.deletions ?? 0}）`);
+      }
+    }
+  }
+  let text = lines.join('\n');
+  if (!text.trim()) text = String(fallback ?? '');
+  if (text.length > 9000) text = `…（更早内容已截断）\n${text.slice(-9000)}`;
+  return { text, title: thread?.title ?? '', workspace: thread?.workspace ?? null };
+}
+
 async function runSideChat(params) {
   const id = String(params?.id ?? `side_${Date.now().toString(36)}`);
   const messages = Array.isArray(params?.messages) ? params.messages : [];
-  const context = String(params?.context ?? '').slice(0, 4000);
+  const transcript = sideChatTranscript(params?.threadId, params?.context);
+  const context = transcript.text.slice(0, 9000);
   const emit = (method, payload) =>
     sendToRenderer('app-server:event', { jsonrpc: '2.0', method, params: payload });
 
@@ -661,9 +747,14 @@ async function runSideChat(params) {
         config,
         {
           system: [
-            '你是侧栏助手，回答关于当前会话与代码的局部问题。',
-            '只给结论与必要依据，不写文件、不执行命令，不改动主回合。',
-            context ? `当前会话上下文（截断）：\n${context}` : '',
+            '你是侧栏助手，已连接主界面的当前对话：能看到它的最近消息、执行过的命令与文件改动。',
+            '回答关于主对话、代码或改动的局部问题；只给结论与必要依据，不写文件、不执行命令、不改动主回合。',
+            '输出风格：高效务实，最少文字承载最多信息；先给结论，再给依据，不要寒暄与套话。',
+            transcript.title ? `主对话标题：${transcript.title}` : '',
+            transcript.workspace ? `当前工作区：${transcript.workspace}` : '',
+            context
+              ? `主界面当前对话内容（最近几轮，已截断）：\n<conversation>\n${context}\n</conversation>`
+              : '主界面当前对话还没有内容。',
           ]
             .filter(Boolean)
             .join('\n\n'),
@@ -894,7 +985,9 @@ app.whenReady().then(() => {
   ipcMain.handle('app-server:request', (_event, { method, params }) => handleRequest(method, params));
 
   initAgentState(app.getPath('userData'));
-  initMcp(app.getPath('userData'));
+  initMcp(app.getPath('userData'), {
+    builtinDir: app.isPackaged ? join(process.resourcesPath, 'builtin-mcp') : join(ROOT, 'builtin-mcp'),
+  });
   initChangeLog(app.getPath('userData'));
   setChangeRecorder(recordChange);
   // DSH 插件声明：开发态扫仓库 plugins/，打包态扫 resources/plugins（打包时随 extraResource 落盘）。
@@ -1092,12 +1185,14 @@ app.whenReady().then(() => {
 
   ipcMain.handle('workspace:thread', (_event, { threadId }) => {
     const thread = getAgentThread(String(threadId ?? ''));
+    if (thread?.workspace) watchWorkspace(thread.workspace);
     return { workspace: thread?.workspace ?? null };
   });
 
   ipcMain.handle('workspace:tree', async (_event, { threadId }) => {
     const thread = getAgentThread(String(threadId ?? ''));
     if (!thread?.workspace) return { ok: false, reason: 'no-workspace', tree: [] };
+    watchWorkspace(thread.workspace);
     // 原生 tree（子进程）优先：主进程不再被同步 readdirSync 卡住；失败回落 JS
     const tree = (await workspaceTreeNative(thread.workspace, 3, 400)) ?? workspaceTree(thread.workspace, 3, 400);
     if (!tree) return { ok: false, reason: 'missing', tree: [] };
@@ -1339,6 +1434,7 @@ app.on('before-quit', () => {
   closeAllAiShells();
   closeNativeCore();
   closeNativeScan();
+  stopWorkspaceWatcher();
   server?.stdin.end();
   server?.kill();
 });

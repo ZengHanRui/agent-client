@@ -57,6 +57,7 @@ const [appPath] = await packager({
     join(ROOT, 'mock'),
     join(ROOT, 'shared'),
     join(ROOT, 'native', 'bin'),
+    join(ROOT, 'builtin-mcp'),
     join(ROOT, '..', '..', 'plugins'),
   ],
   overwrite: true,
@@ -87,6 +88,7 @@ const [appPath] = await packager({
     // native/ 只保留 native/bin/agentscan.exe，且它是 extraResource 拷贝到 resources/bin 的；
     // 源码与 cargo target/ 绝不能进 asar（target 会把包体从 367MB 撑到 419MB）
     /^\/native($|\/)/,
+    /^\/builtin-mcp($|\/)/,
     /^\/electron\/dev\.mjs$/,
   ],
 });

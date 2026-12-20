@@ -148,12 +148,15 @@ export function readTurns(id) {
   return thread ? thread.turns : [];
 }
 
-/** 系统提示：基础身份 + 工作区约定 + AGENTS.md。 */
-export function buildSystemPrompt(workspace) {
+/** 系统提示：基础身份 + 输出风格 + 工作区约定 + MCP 工具 + AGENTS.md。 */
+export function buildSystemPrompt(workspace, mcpDefs = []) {
   const parts = [
     '你是 AGENT 桌面客户端的编码助手，在本机运行，仅服务当前用户。',
-    '回答用中文，直接给结论与可执行的下一步；涉及代码时给出文件路径与精确片段。',
-    '你可以调用工具读写工作区文件、执行命令。改动前先读原文件；不确定的事不要编造，明确说明未知。',
+    '输出风格（所有回答都必须遵守）：高效务实——用最少文字承载最多信息。',
+    '1) 先给结论/结果或可执行产物，再给必要依据；不要寒暄、复述问题、铺垫、免责声明或总结套话。',
+    '2) 优先用短句、列表、表格、代码块、命令与精确路径/数字表达；能用数据就不用形容词。',
+    '3) 回答用中文；涉及代码给文件路径与精确片段；不确定处一句话说明未知，不编造。',
+    '你可以调用工具读写工作区文件、执行命令。改动前先读原文件。',
     [
       '命令要克制：不做破坏性操作（删除、强制推送、格式化磁盘），不读取密钥类文件。',
       '你执行命令用的是内置持久 shell 会话：cd、export 会跨工具调用保留，先 cd 再跑命令即可；',
@@ -183,6 +186,25 @@ export function buildSystemPrompt(workspace) {
       '这些工具只读，不需要工作区，也不受权限档位约束。',
     ].join(''),
   ];
+
+  if (Array.isArray(mcpDefs) && mcpDefs.length > 0) {
+    const names = new Set(mcpDefs.map((def) => String(def.name ?? '')));
+    const lines = mcpDefs.map((def) => {
+      const desc = String(def.description ?? '').replace(/^\[MCP:[^\]]+\]\s*/, '').slice(0, 120);
+      return `- ${def.name}：${desc}`;
+    });
+    const hints = [];
+    if ([...names].some((name) => name.startsWith('mcp__builtin-time__'))) hints.push('当前时间/日期用 mcp__builtin-time__now');
+    if ([...names].some((name) => name.startsWith('mcp__builtin-web__'))) hints.push('读取网页/HTTP 接口正文用 mcp__builtin-web__fetch_url');
+    if ([...names].some((name) => name.startsWith('mcp__builtin-memory__'))) hints.push('跨会话记住/回忆信息用 mcp__builtin-memory__*');
+    parts.push(
+      [
+        '已自动连接的 MCP 服务器工具（任务匹配时直接调用，不必先询问用户，也不要用 shell 手搓）：',
+        ...lines,
+        ...(hints.length ? [`常用选择：${hints.join('；')}。`] : []),
+      ].join('\n'),
+    );
+  }
 
   if (workspace && existsSync(workspace)) {
     parts.push(`当前工作区根目录：${workspace}。所有工具路径都相对该目录。`);
@@ -417,7 +439,7 @@ export async function runTurn(input) {
       const result = await streamChat(
         config,
         {
-          system: buildSystemPrompt(workspace),
+          system: buildSystemPrompt(workspace, mcpDefs),
           messages: convertHistory(config.kind, trimHistory(thread.history), attachments),
           // 没有工作区时文件/命令工具必然失败，别下发：既省 token 也少一次无效往返。
           // 浏览器与 MCP 工具和工作区无关，始终可用（连不上就跳过，不影响主流程）。
@@ -451,12 +473,13 @@ export async function runTurn(input) {
             persistSoon();
           },
           onRetry: (info) => {
-            // 限流/网关抖动时告知用户：界面顶部会有一条提示，避免 7 秒静默
+            // 任何上游/网络错误都按固定 1s 重试：界面顶部给出原因与次数，避免静默
+            const reason = info.message.replace(/\s+/g, ' ').slice(0, 80);
             process.stderr.write(
-              `[agent] 上游 ${info.message.slice(0, 60)}，${Math.round(info.delay / 1000)}s 后重试（第 ${info.attempt} 次）\n`,
+              `[agent] 连接失败（${reason}），${Math.round(info.delay / 1000)}s 后重试（第 ${info.attempt} 次）\n`,
             );
             emit('app-server/notice', {
-              message: `上游限流或抖动，${Math.round(info.delay / 1000)}s 后自动重试（第 ${info.attempt} 次）`,
+              message: `连接 AI 提供商失败（${reason}），${Math.round(info.delay / 1000)}s 后自动重试（第 ${info.attempt} 次）`,
             });
           },
           onUsage: (next) => {

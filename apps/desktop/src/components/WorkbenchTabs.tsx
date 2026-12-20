@@ -142,7 +142,10 @@ function SideChatTab() {
   const sideError = useAppStore((state) => state.sideError);
   const sendSide = useAppStore((state) => state.sendSide);
   const clearSide = useAppStore((state) => state.clearSide);
+  const activeThreadId = useAppStore((state) => state.activeThreadId);
+  const threads = useAppStore((state) => state.threads);
   const [draft, setDraft] = useState('');
+  const activeTitle = threads.find((thread) => thread.id === activeThreadId)?.title ?? '';
 
   const submit = (text: string) => {
     if (!text.trim() || streaming) return;
@@ -155,7 +158,9 @@ function SideChatTab() {
       <div className="flex items-center gap-1.5 border-b border-line px-3 py-2.5">
         <Sparkles size={12} className="text-faint" />
         <span className="text-xs font-medium text-ink">侧边对话</span>
-        <span className="text-2xs text-faint">不打断主回合</span>
+        <span className="truncate text-2xs text-faint" data-sidechat-context title={activeTitle}>
+          {activeTitle ? `已连接：${activeTitle}` : '不打断主回合'}
+        </span>
         {messages.length > 0 && (
           <button
             type="button"

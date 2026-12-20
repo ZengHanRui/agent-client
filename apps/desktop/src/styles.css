@@ -15,11 +15,11 @@
   --panel: #111111;
   --panel-2: #181818;
   --line: #262626;
-  --ink: #f2f2f2;
-  --muted: #a1a1a1;
-  --faint: #6e6e6e;
+  --ink: #f7f7f7;
+  --muted: #d4d4d4;
+  --faint: #9e9e9e;
   /* accent = 强调（黑白反色）。深色主题下是近白，浅色主题下是近黑。 */
-  --accent: #f2f2f2;
+  --accent: #f7f7f7;
   --accent-soft: rgba(255, 255, 255, 0.12);
   /* 三种线程模式：只用明度区分，不带色相 */
   --local: #d4d4d4;
@@ -33,10 +33,10 @@
   --panel: #fafafa;
   --panel-2: #f1f1f1;
   --line: #e3e3e3;
-  --ink: #101010;
-  --muted: #5c5c5c;
-  --faint: #8f8f8f;
-  --accent: #101010;
+  --ink: #0a0a0a;
+  --muted: #3a3a3a;
+  --faint: #666666;
+  --accent: #0a0a0a;
   --accent-soft: rgba(0, 0, 0, 0.08);
   --local: #2e2e2e;
   --worktree: #6b6b6b;
@@ -57,7 +57,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: Inter, 'SF Pro Text', -apple-system, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
   font-size: 13px;
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
@@ -160,7 +160,7 @@ body {
 }
 
 kbd {
-  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  font-family: 'Cascadia Code', 'Cascadia Mono', 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   font-size: 10px;
 }
 
@@ -172,7 +172,7 @@ kbd {
 }
 
 .shiki-body code {
-  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  font-family: 'Cascadia Code', 'Cascadia Mono', 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   font-size: 11.5px;
   line-height: 1.7;
 }

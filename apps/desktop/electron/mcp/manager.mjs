@@ -13,15 +13,48 @@ import { McpClient } from './client.mjs';
 
 let configPath = null;
 let servers = [];
+let builtinDir = null;
+let dataDir = '';
 const clients = new Map();
 
-export function initMcp(userDataDir) {
+/**
+ * 内置 MCP 服务器：随客户端分发、默认启用、自动连接，模型每轮都能直接调用。
+ * 配置里只存 id/name/module/enabled/builtin，真正的启动命令在 clientFor() 里按当前
+ * 安装路径动态拼（避免应用目录变动后命令失效）。
+ */
+const BUILTIN_MODULES = [
+  { id: 'builtin-time', name: '内置 · 时间', module: 'time', description: '当前时间 / 时区 / 时间戳' },
+  { id: 'builtin-web', name: '内置 · 网页抓取', module: 'web', description: '抓取网页与 HTTP 接口正文' },
+  { id: 'builtin-memory', name: '内置 · 长期记忆', module: 'memory', description: '跨会话记住与回忆关键信息' },
+];
+
+export function initMcp(userDataDir, options = {}) {
   configPath = join(userDataDir, 'mcp-servers.json');
+  dataDir = userDataDir;
+  builtinDir = options.builtinDir ? String(options.builtinDir) : null;
   try {
     const raw = JSON.parse(readFileSync(configPath, 'utf8'));
     servers = Array.isArray(raw?.servers) ? raw.servers : [];
   } catch {
     servers = [];
+  }
+  // 内置服务器：缺了就补进配置（enabled 默认 true），用户可停用；已存在的不覆盖用户设置
+  if (builtinDir) {
+    let changed = false;
+    for (const builtin of BUILTIN_MODULES) {
+      if (servers.some((server) => server.id === builtin.id)) continue;
+      servers.push({
+        id: builtin.id,
+        name: builtin.name,
+        description: builtin.description,
+        module: builtin.module,
+        builtin: true,
+        enabled: true,
+        createdAt: new Date().toISOString(),
+      });
+      changed = true;
+    }
+    if (changed) persist();
   }
   return servers;
 }
@@ -87,10 +120,25 @@ export function setEnabled(id, enabled) {
   persist();
 }
 
+/** 内置服务器的实际启动配置：当前 Electron 可执行文件 + builtin-mcp/server.mjs（ELECTRON_RUN_AS_NODE）。 */
+function runtimeConfig(server) {
+  if (!server.builtin || !builtinDir) return server;
+  return {
+    ...server,
+    command: process.execPath,
+    args: [join(builtinDir, 'server.mjs'), '--module', String(server.module ?? '')],
+    env: {
+      ...(server.env && typeof server.env === 'object' ? server.env : {}),
+      ELECTRON_RUN_AS_NODE: '1',
+      AGENT_MCP_DATA_DIR: dataDir,
+    },
+  };
+}
+
 function clientFor(server) {
   let client = clients.get(server.id);
   if (!client) {
-    client = new McpClient(server);
+    client = new McpClient(runtimeConfig(server));
     clients.set(server.id, client);
   }
   return client;
@@ -119,6 +167,7 @@ export async function collectToolDefs() {
         defs.push({
           name,
           description: `[MCP:${server.name}] ${tool.description ?? ''}`.trim().slice(0, 500),
+          mcpServer: server.name,
           parameters:
             tool.inputSchema && typeof tool.inputSchema === 'object'
               ? tool.inputSchema

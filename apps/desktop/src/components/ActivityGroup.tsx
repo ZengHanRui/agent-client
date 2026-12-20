@@ -3,7 +3,6 @@ import * as Collapsible from '@radix-ui/react-collapsible';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Brain,
-  Check,
   ChevronDown,
   FileDiff,
   Loader2,
@@ -141,15 +140,10 @@ export function ActivityGroup({ turn }: { turn: Turn }) {
                 {formatDuration(turn.startedAt, turn.completedAt)}
               </span>
               <span className="ml-auto flex items-center gap-1.5">
-                {running ? (
+                {running && (
                   <span className="flex items-center gap-1 text-2xs text-accent">
                     <Loader2 size={10} className="animate-spin" />
                     进行中
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-2xs text-ink">
-                    <Check size={10} />
-                    已完成
                   </span>
                 )}
                 <ChevronDown

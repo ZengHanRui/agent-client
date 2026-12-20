@@ -445,7 +445,10 @@ export function SettingsDialog() {
                             status === 'ready' ? 'bg-ink' : status === 'error' ? 'bg-ink/30' : 'bg-ink/15',
                           )}
                         />
-                        <span className="min-w-0 flex-1 truncate text-xs text-ink">{server.name}</span>
+                        <span className="min-w-0 flex-1 truncate text-xs text-ink" title={server.description ?? ''}>
+                          {server.name}
+                          {server.builtin && <span className="ml-1.5 rounded border border-line px-1 text-2xs text-faint">内置</span>}
+                        </span>
                         <span className="shrink-0 font-mono text-2xs text-faint">
                           {status === 'ready'
                             ? `${runtime?.tools.length ?? 0} 个工具`
@@ -474,14 +477,16 @@ export function SettingsDialog() {
                         >
                           {server.enabled ? '停用' : '启用'}
                         </button>
-                        <button
-                          type="button"
-                          data-mcp-remove={server.id}
-                          onClick={() => void removeMcpServer(server.id)}
-                          className="shrink-0 text-2xs text-faint transition-colors hover:text-ink"
-                        >
-                          删除
-                        </button>
+                        {!server.builtin && (
+                          <button
+                            type="button"
+                            data-mcp-remove={server.id}
+                            onClick={() => void removeMcpServer(server.id)}
+                            className="shrink-0 text-2xs text-faint transition-colors hover:text-ink"
+                          >
+                            删除
+                          </button>
+                        )}
                       </div>
                     );
                   })}

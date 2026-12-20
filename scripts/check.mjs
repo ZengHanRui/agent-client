@@ -52,6 +52,8 @@ const checks = [
   { name: 'file-tools-check', file: 'data/file-tools-check.mjs' },
   { name: 'persist-revive-check', file: 'data/persist-revive-check.mjs' },
   { name: 'history-trim-check', file: 'data/history-trim-check.mjs' },
+  { name: 'provider-retry-check', file: 'data/provider-retry-check.mjs' },
+  { name: 'mcp-builtin-check', file: 'data/mcp-builtin-check.mjs' },
   { name: 'project-switch-check', file: 'data/project-switch-check.mjs', nodeArgs: ['--import', 'tsx'] },
   { name: 'thread-tools.test', file: 'data/thread-tools.test.mjs' },
 ];

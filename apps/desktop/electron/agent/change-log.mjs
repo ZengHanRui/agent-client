@@ -185,6 +185,12 @@ function writeBack(record, target, nextText, decisions, state) {
   return ok(publicView(record));
 }
 
+/** 全部接受后这条记录不再需要审阅：从列表移除并落盘，审阅页随之清空。 */
+function dropRecord(id) {
+  records = records.filter((item) => item.id !== id);
+  persist();
+}
+
 /**
  * 按 hunk 决策重建文件；未提交的 hunk 保持「接受」（文件当前就是全接受状态）。
  *
@@ -208,7 +214,10 @@ export function decideHunks(id, incoming = {}) {
   });
   const rejected = Object.values(decisions).filter((value) => value === 'reject').length;
   const state = rejected === 0 ? 'accepted' : rejected === valid.size ? 'rolledback' : 'partial';
-  return writeBack(record, checked.target, nextText, decisions, state);
+  const result = writeBack(record, checked.target, nextText, decisions, state);
+  // 逐 hunk 也全部接受 = 全部接受：同样从审阅列表移除
+  if (result.ok && state === 'accepted') dropRecord(id);
+  return result;
 }
 
 /** 整文件回滚到本次改动之前。 */
@@ -226,7 +235,10 @@ export function acceptAll(id) {
   const checked = guard(record);
   if (!checked.ok) return checked;
   const decisions = Object.fromEntries((record.hunks ?? []).map((hunk) => [hunk.id, 'accept']));
-  return writeBack(record, checked.target, record.afterText, decisions, 'accepted');
+  const result = writeBack(record, checked.target, record.afterText, decisions, 'accepted');
+  // 全部接受后从审阅列表清空（用户要求：接受完就不该还留在列表里）
+  if (result.ok) dropRecord(id);
+  return result;
 }
 
 export function clearFinished() {

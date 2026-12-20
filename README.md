@@ -39,6 +39,13 @@
 - 右栏工作台页签：文件 / 侧聊 / 审阅 / 浏览器（shell 只给 AI 用：Agent 的命令走每会话常驻的 Rust shell，不提供人工终端页签）
 - 上下文用量真实 token 计数（未拿到 usage 时按字符估算并标 `≈`）
 
+**内置 MCP 服务器（默认启用、自动连接，模型直接调用）**
+- `内置 · 时间`：`now` 当前本地时间 / UTC / Unix 毫秒 / 时区
+- `内置 · 网页抓取`：`fetch_url` 抓取 http/https 网页或接口正文（HTML 去标签、提取标题、过长截断）
+- `内置 · 长期记忆`：`remember` / `recall` / `list` / `forget`，落盘到 `userData/mcp-memory.json`，跨会话保留
+- 三个服务器由 `builtin-mcp/server.mjs`（extraResource 随包分发）提供，工具以 `mcp__builtin-*__*` 自动进入模型工具表，
+  系统提示会提示何时该选哪个；设置 → MCP 里可停用或查看状态
+
 **性能（原生 Rust 部件，缺失时全部自动回落纯 JS，功能不受影响）**
 - 代码搜索走 `native/agentscan`：分层并行遍历 + 句柄 stat + 整文件预筛，2258 个文件 615ms → 92ms；
   `glob` 与 `tree` 同样原生；常驻会话（`--serve`）省掉每次 ~10ms 进程启动（tree 19ms → ~3ms）
@@ -132,6 +139,8 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 | `node data/native-core-check.mjs` | 原生 diff/read/扫描会话与 JS 逐字段一致 + 回落与自动重启（43 项） |
 | `node scripts/probes/probe-startup.mjs <exe>` | 启动耗时拆解：CDP 就绪 / 导航 / 侧栏 / 输入栏 / 会话内容各里程碑（ms） |
 | `node data/history-trim-check.mjs` | 发模型前的历史裁剪：大 write_file 后不产生空 messages、工具调用/结果成对、当前回合保留（20 项） |
+| `node data/provider-retry-check.mjs` | 上游 400/401 也按固定 1s 无限重试、用户中止立即停止（9 项） |
+| `node data/mcp-builtin-check.mjs` | 内置 MCP 服务器（时间/网页抓取/长期记忆）自动启用、自动连接、工具可调用（20 项） |
 | `node scripts/probe-browser.mjs [exe]` | 浏览器多开、partition 隔离、每个 guest 的真实指纹值（24 项） |
 | `node data/browser-human-fingerprint-check.mjs` | 拟人轨迹/节奏、指纹自洽、会话解析（44 项） |
 | `node data/browser-capture-check.mjs` | 截图链路：CDP 优先、原生回落、双失败可读报错（17 项） |

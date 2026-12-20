@@ -293,10 +293,14 @@ export interface McpRuntime {
 export interface McpServer {
   id: string;
   name: string;
-  command: string;
-  args: string[];
-  env: Record<string, string>;
+  /** 内置服务器没有自定义 command/args（由主进程按安装路径动态拼），所以是可选的 */
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
   enabled: boolean;
+  /** 内置 MCP 服务器标记与说明（时间 / 网页抓取 / 长期记忆） */
+  builtin?: boolean;
+  description?: string;
   runtime?: McpRuntime;
 }
 

@@ -36,7 +36,6 @@ async function readLines(response, onLine) {
   if (tail) await onLine(tail);
 }
 
-const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function ensureOk(response) {
@@ -51,20 +50,12 @@ async function ensureOk(response) {
   throw error;
 }
 
-/** 只有限流 / 网关类错误与网络错误值得重试；鉴权、参数错误重试也没用。 */
-function isRetryable(error) {
-  const status = Number(error?.status);
-  if (Number.isFinite(status) && status > 0) return RETRYABLE_STATUS.has(status);
-  const message = String(error?.message ?? '');
-  return /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network/i.test(message);
-}
-
 /**
  * 失败后的重试间隔：**固定 1 秒**。
  *
  * 这里刻意不做指数退避，也不采用服务端 `Retry-After`：
- * 产品要求是「失败就每秒重试一次」，节奏对用户可预期（提示文案固定写 1s）。
- * 代价是长时间限流时请求更密集；重试不设次数上限，用户点停止即中断。
+ * 产品要求是「不管上游返回什么错误（含 400/401/403/404/429/5xx、超时、断连），
+ * 都以 1 秒间隔反复重新连接」，节奏对用户可预期，重试不设次数上限，用户点停止即中断。
  */
 const RETRY_INTERVAL_MS = 1000;
 
@@ -82,7 +73,10 @@ function emptyResult() {
 }
 
 // ── OpenAI 兼容 ───────────────────────────────────────────────────────────
-async function streamOpenAI({ baseUrl, apiKey, model, messages, tools, effort, signal, emit }, result) {
+async function streamOpenAI({ baseUrl, apiKey, model, messages, system, tools, effort, signal, emit }, result) {
+  // system 提示必须作为第一条 system 消息发给 OpenAI 兼容网关：
+  // 之前只把它传给 Anthropic，OpenAI/Ollama 路径整个丢了系统提示（输出风格、工具用法、MCP 说明全不生效）
+  const chatMessages = system ? [{ role: 'system', content: system }, ...messages] : messages;
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
     signal,
@@ -92,7 +86,7 @@ async function streamOpenAI({ baseUrl, apiKey, model, messages, tools, effort, s
     },
     body: JSON.stringify({
       model,
-      messages,
+      messages: chatMessages,
       stream: true,
       stream_options: { include_usage: true },
       ...(tools?.length ? { tools: tools.map((tool) => ({ type: 'function', function: tool })) } : {}),
@@ -240,7 +234,7 @@ async function streamAnthropic({ baseUrl, apiKey, model, messages, system, tools
 }
 
 // ── Ollama 原生 ───────────────────────────────────────────────────────────
-async function streamOllama({ baseUrl, model, messages, tools, effort, signal, emit }, result) {
+async function streamOllama({ baseUrl, model, messages, system, tools, effort, signal, emit }, result) {
   const response = await fetch(`${baseUrl}/api/chat`, {
     method: 'POST',
     signal,
@@ -248,7 +242,7 @@ async function streamOllama({ baseUrl, model, messages, tools, effort, signal, e
     body: JSON.stringify({
       model,
       stream: true,
-      messages,
+      messages: system ? [{ role: 'system', content: system }, ...messages] : messages,
       ...(tools?.length ? { tools } : {}),
       // Ollama 用布尔 think 开关；auto/off 不下发，保持端点默认
       ...(effort === 'low' || effort === 'medium' || effort === 'high' ? { think: true } : {}),
@@ -316,12 +310,14 @@ export async function streamChat(config, input, emit) {
     try {
       return await streamOnce(config, input, emit);
     } catch (error) {
-      // 已经往外吐过内容（含推理）就不能重试，否则界面会出现重复文本
+      // 用户点停止：直接结束，不再重试
+      if (input.signal?.aborted) throw error;
+      // 已经往外吐过内容（含推理）就不能重试，否则界面会出现重复文本；
+      // 这种情况极少（流到一半断连），交由上层把已收到的内容收尾。
       const emittedSomething = Boolean(input.__emitted);
-      // 不设次数上限：限流/网关抖动会一直重试到成功，直到用户点停止。
-      // 鉴权、参数这类重试也不会变好的错误仍然直接抛出。
-      const retryable = !emittedSomething && isRetryable(error) && !input.signal?.aborted;
-      if (!retryable) throw error;
+      if (emittedSomething) throw error;
+      // 产品要求：不管上游返回什么错误（400/401/403/404/429/5xx、超时、断连、空响应），
+      // 一律按固定 1s 间隔无限重连，直到成功或用户点停止。
       const delay = retryDelayMs();
       emit.onRetry?.({ attempt, delay, message: String(error?.message ?? error) });
       await sleep(delay);
@@ -344,6 +340,25 @@ async function streamOnce(config, input, emit) {
     onUsage: (chunk) => emit.onUsage(chunk),
   };
   const result = emptyResult();
+  // 每次尝试用独立的 AbortController：超时只中止「这一次请求」，由 streamChat 在 1s 后重试，
+  // 不能去 abort 上层（整个回合）的 controller，否则一次超时就把回合永久打断了。
+  // 外部 signal（用户点停止）仍然联动中止本次请求。
+  const attemptController = new AbortController();
+  const external = input.signal;
+  const onExternalAbort = () => {
+    try {
+      attemptController.abort(external?.reason ?? new Error('已中止'));
+    } catch {
+      /* 忽略 */
+    }
+  };
+  if (external) {
+    if (external.aborted) {
+      attemptController.abort(external.reason ?? new Error('已中止'));
+      throw external.reason instanceof Error ? external.reason : new Error('已中止');
+    }
+    external.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const common = {
     baseUrl,
     apiKey,
@@ -351,13 +366,13 @@ async function streamOnce(config, input, emit) {
     messages: input.messages,
     tools: input.tools,
     effort: config.reasoningEffort ?? 'auto',
-    signal: input.signal,
+    signal: attemptController.signal,
     emit: wrappedEmit,
   };
   const timeout = DEFAULTS[kind]?.timeoutMs ?? 180000;
   const timer = setTimeout(() => {
     try {
-      input.controller?.abort(new Error('请求超时'));
+      attemptController.abort(new Error(`请求超时（${timeout}ms）`));
     } catch {
       /* 忽略 */
     }
@@ -367,12 +382,13 @@ async function streamOnce(config, input, emit) {
     if (kind === 'anthropic') {
       await streamAnthropic({ ...common, system: input.system }, result);
     } else if (kind === 'ollama') {
-      await streamOllama(common, result);
+      await streamOllama({ ...common, system: input.system }, result);
     } else {
-      await streamOpenAI(common, result);
+      await streamOpenAI({ ...common, system: input.system }, result);
     }
   } finally {
     clearTimeout(timer);
+    external?.removeEventListener('abort', onExternalAbort);
   }
   return result;
 }
