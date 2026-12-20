@@ -131,6 +131,7 @@ npm run verify:standard && npm run verify:retry && npm run verify:agent-ui && np
 | `node data/native-grep-parity.mjs` | 原生 grep/glob 与 JS 实现的命中集合逐条一致（32 项） |
 | `node data/native-core-check.mjs` | 原生 diff/read/扫描会话与 JS 逐字段一致 + 回落与自动重启（43 项） |
 | `node scripts/probes/probe-startup.mjs <exe>` | 启动耗时拆解：CDP 就绪 / 导航 / 侧栏 / 输入栏 / 会话内容各里程碑（ms） |
+| `node data/history-trim-check.mjs` | 发模型前的历史裁剪：大 write_file 后不产生空 messages、工具调用/结果成对、当前回合保留（20 项） |
 | `node scripts/probe-browser.mjs [exe]` | 浏览器多开、partition 隔离、每个 guest 的真实指纹值（24 项） |
 | `node data/browser-human-fingerprint-check.mjs` | 拟人轨迹/节奏、指纹自洽、会话解析（44 项） |
 | `node data/browser-capture-check.mjs` | 截图链路：CDP 优先、原生回落、双失败可读报错（17 项） |

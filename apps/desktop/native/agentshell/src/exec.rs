@@ -19,7 +19,7 @@ pub const OUTPUT_LIMIT: usize = 1024 * 1024;
 pub const TRUNCATION_MARKER: &str = "\n…[输出已截断]";
 
 const BUILTINS: &[&str] = &[
-    "cd", "pwd", "echo", "export", "unset", "set", "env", "exit", "true", "false", "type",
+    "cd", "pwd", "echo", "export", "unset", "set", "env", "exit", "true", "false", "type", "mkdir",
 ];
 
 pub fn is_builtin(name: &str) -> bool {
@@ -1181,6 +1181,72 @@ fn builtin_cd(shell: &mut Shell, args: &[String], out: &OutTarget, err: &OutTarg
     0
 }
 
+/// `mkdir` 内建：为什么必须有 —— 桌面端从资源管理器启动时 PATH 里通常没有 Git 的
+/// `usr/bin/mkdir.exe`，`mkdir` 会回落系统命令解释器，而它的 mkdir 不认 `-p`：
+/// `mkdir -p hostboost` 会把 `-p` 和 `hostboost` 各建一个目录。这里按 POSIX 语义支持
+/// `-p`（递归创建、已存在不报错）、多个路径、`-v`（打印创建的目录）。
+fn builtin_mkdir(shell: &mut Shell, args: &[String], out: &OutTarget, err: &OutTarget) -> i32 {
+    let mut parents = false;
+    let mut verbose = false;
+    let mut paths: Vec<&String> = Vec::new();
+    let mut end_of_flags = false;
+    for arg in args {
+        if !end_of_flags && arg == "--" {
+            end_of_flags = true;
+            continue;
+        }
+        if !end_of_flags && arg.starts_with('-') && arg.len() > 1 {
+            for ch in arg[1..].chars() {
+                match ch {
+                    'p' => parents = true,
+                    'v' => verbose = true,
+                    other => {
+                        write_to(err, &format!("mkdir: invalid option -- '{}'\n", other));
+                        return 1;
+                    }
+                }
+            }
+            continue;
+        }
+        paths.push(arg);
+    }
+    if paths.is_empty() {
+        write_to(err, "mkdir: missing operand\n");
+        return 1;
+    }
+    let mut code = 0;
+    for raw in paths {
+        let candidate = PathBuf::from(raw);
+        let target = if candidate.is_absolute() {
+            candidate
+        } else {
+            shell.cwd.join(&candidate)
+        };
+        let result = if parents {
+            std::fs::create_dir_all(&target)
+        } else {
+            std::fs::create_dir(&target)
+        };
+        match result {
+            Ok(()) => {
+                if verbose {
+                    write_to(out, &format!("mkdir: created directory '{}'\n", raw));
+                }
+            }
+            Err(error) => {
+                let reason = match error.kind() {
+                    io::ErrorKind::AlreadyExists => "File exists".to_string(),
+                    io::ErrorKind::NotFound => "No such file or directory".to_string(),
+                    _ => error.to_string(),
+                };
+                write_to(err, &format!("mkdir: {}: {}\n", raw, reason));
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
 fn run_builtin(
     shell: &mut Shell,
     key: &str,
@@ -1191,6 +1257,7 @@ fn run_builtin(
 ) -> i32 {
     match key {
         "cd" => builtin_cd(shell, args, out, err),
+        "mkdir" => builtin_mkdir(shell, args, out, err),
         "pwd" => {
             write_to(out, &format!("{}\n", clean_path_str(&shell.cwd)));
             0

@@ -16,8 +16,8 @@ import { createThreadBridge } from './thread-bridge.mjs';
 import { BROWSER_TOOL_DEFS, runBrowserTool } from './browser.mjs';
 import { callMcpTool, collectToolDefs } from '../mcp/manager.mjs';
 import { reviveState } from './persist-revive.mjs';
+import { trimHistory } from './history-trim.mjs';
 
-const HISTORY_CHAR_BUDGET = 24000;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let statePath = null;
@@ -201,29 +201,6 @@ export function buildSystemPrompt(workspace) {
     parts.push('当前会话尚未绑定工作目录：文件读写与命令工具暂不可用（不是你不能创建文件）。用户要求创建/修改/读取文件或执行命令时，直接告诉他点输入框下方的「选择目录」选一个项目目录，绑定后立刻可以操作。');
   }
   return parts.join('\n\n');
-}
-
-function trimHistory(history) {
-  let total = 0;
-  const kept = [];
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const entry = history[i];
-    const size = JSON.stringify(entry).length;
-    if (total + size > HISTORY_CHAR_BUDGET && kept.length > 0) break;
-    total += size;
-    kept.unshift(entry);
-  }
-  // 从尾部截取会在「头部」切一刀：可能留下 tool 结果、却把它的 assistant.toolCalls 丢掉。
-  // 这种历史发给 OpenAI / Anthropic 会被判 400（tool_call_id 找不到对应调用），
-  // 表现为「长会话突然报错且重试无效」。从头部摘掉孤儿 tool 条目即可。
-  while (kept.length > 0 && kept[0].role === 'tool') kept.shift();
-  // 反向同样非法：末尾的 assistant 带 toolCalls 却没有对应的 tool 结果。
-  while (kept.length > 0) {
-    const last = kept[kept.length - 1];
-    if (last?.role === 'assistant' && last.toolCalls?.length) kept.pop();
-    else break;
-  }
-  return kept;
 }
 
 // ── 中立历史 → 各协议格式 ────────────────────────────────────────────────

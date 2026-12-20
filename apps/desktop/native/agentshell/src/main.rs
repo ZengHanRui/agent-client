@@ -631,6 +631,56 @@ mod tests {
     }
 
     #[test]
+    fn run_line_mkdir_builtin() {
+        let dir = std::env::temp_dir().join(format!("agentshell_test_mkdir_{}", process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let mut sh = Shell::new(dir.clone());
+
+        // -p 递归创建（这是 AI 最常用的写法；以前回落系统命令解释器会把 -p 当成目录名）
+        let r = run_line(&mut sh, "mkdir -p hostboost/src", 5000);
+        assert_eq!(r.exit_code, 0, "stderr={}", r.stderr);
+        assert!(dir.join("hostboost").join("src").is_dir());
+        assert!(!dir.join("-p").exists(), "-p 不能被当成目录名");
+
+        // -p 对已存在目录不报错
+        let r = run_line(&mut sh, "mkdir -p hostboost/src", 5000);
+        assert_eq!(r.exit_code, 0);
+        assert_eq!(r.stderr, "");
+
+        // 不带 -p 且已存在 → 报错退出 1
+        let r = run_line(&mut sh, "mkdir hostboost", 5000);
+        assert_eq!(r.exit_code, 1);
+        assert!(r.stderr.contains("File exists"), "stderr={}", r.stderr);
+
+        // 多个路径一次创建
+        let r = run_line(&mut sh, "mkdir one two", 5000);
+        assert_eq!(r.exit_code, 0);
+        assert!(dir.join("one").is_dir() && dir.join("two").is_dir());
+
+        // 缺父目录且无 -p → 报错
+        let r = run_line(&mut sh, "mkdir missing/child", 5000);
+        assert_eq!(r.exit_code, 1);
+        assert!(r.stderr.contains("No such file"), "stderr={}", r.stderr);
+
+        // 参数错误
+        let r = run_line(&mut sh, "mkdir", 5000);
+        assert_eq!(r.exit_code, 1);
+        assert!(r.stderr.contains("missing operand"));
+        let r = run_line(&mut sh, "mkdir -z foo", 5000);
+        assert_eq!(r.exit_code, 1);
+        assert!(r.stderr.contains("invalid option"));
+        assert!(!dir.join("foo").exists());
+
+        // 建完能 cd 进去
+        let r = run_line(&mut sh, "cd hostboost/src && pwd", 5000);
+        assert_eq!(r.exit_code, 0);
+        assert_eq!(r.stdout.trim(), clean_path_str(&dir.join("hostboost").join("src")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn run_line_exit_and_type() {
         let mut sh = test_shell();
         let r = run_line(&mut sh, "echo hi && exit 3", 5000);

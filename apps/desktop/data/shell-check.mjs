@@ -5,7 +5,7 @@
  * 用法：node data/shell-check.mjs
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,7 +139,26 @@ function runOne(command, { cwd = work, timeout = 15000 } = {}) {
   check('超时返回 timedOut:true / exitCode:124', r?.timedOut === true && r?.exitCode === 124, JSON.stringify(r));
 }
 
-// 9) 未知参数退出码 2（无参数是交互 REPL，不算错误）
+// 9) mkdir 内建：`mkdir -p a/b` 必须递归创建，不能把 -p 当成目录名（旧行为是回落系统命令解释器）
+{
+  const mk = mkdtempSync(join(tmpdir(), 'agentshell-mkdir-'));
+  const r = runOne('mkdir -p hostboost/src && mkdir -p hostboost/src', { cwd: mk });
+  check('mkdir -p 递归创建且重复执行不报错', r?.exitCode === 0, JSON.stringify(r).slice(0, 200));
+  check(
+    'mkdir -p 不产生 -p 目录',
+    existsSync(join(mk, 'hostboost', 'src')) && !existsSync(join(mk, '-p')),
+    JSON.stringify(existsSync(join(mk, '-p'))),
+  );
+  const r2 = runOne('mkdir hostboost', { cwd: mk });
+  check(
+    'mkdir 已存在目录报错退出 1',
+    r2?.exitCode === 1 && /File exists/.test(String(r2?.stderr ?? '')),
+    JSON.stringify(r2).slice(0, 200),
+  );
+  rmSync(mk, { recursive: true, force: true });
+}
+
+// 10) 未知参数退出码 2（无参数是交互 REPL，不算错误）
 {
   const out = spawnSync(BIN, ['--definitely-unknown-flag'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
   check('未知参数退出码 2', out.status === 2, `status=${out.status}`);

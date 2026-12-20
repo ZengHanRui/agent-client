@@ -16,7 +16,8 @@
  *   7. apps/desktop/data/shell-check.mjs                 （内置 Rust shell 回归）
  *   8. apps/desktop/data/ai-shell-check.mjs              （给 AI 的持久 shell 回归）
  *   9. apps/desktop/data/native-core-check.mjs           （原生 diff/read/扫描会话一致性回归）
- *  10. apps/desktop/data/thread-tools.test.mjs
+ *  10. apps/desktop/data/history-trim-check.mjs          （发模型前的历史裁剪回归）
+ *  11. apps/desktop/data/thread-tools.test.mjs
  *
  * 未纳入的检查及原因：
  *   - apps/desktop/data/native-grep-parity.mjs：依赖已构建的 Rust 二进制
@@ -50,6 +51,7 @@ const checks = [
   { name: 'native-core-check', file: 'data/native-core-check.mjs' },
   { name: 'file-tools-check', file: 'data/file-tools-check.mjs' },
   { name: 'persist-revive-check', file: 'data/persist-revive-check.mjs' },
+  { name: 'history-trim-check', file: 'data/history-trim-check.mjs' },
   { name: 'project-switch-check', file: 'data/project-switch-check.mjs', nodeArgs: ['--import', 'tsx'] },
   { name: 'thread-tools.test', file: 'data/thread-tools.test.mjs' },
 ];
