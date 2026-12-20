@@ -581,7 +581,7 @@ async function runModelProbe(hooks = {}) {
     if (hooks.reviewProbe) result.review = await hooks.reviewProbe();
     if (hooks.agentProbe) result.agent = await hooks.agentProbe();
     if (hooks.tabsProbe) result.tabs = await hooks.tabsProbe();
-    if (hooks.quoteProbe) result.quote = await hooks.quoteProbe();
+    if (hooks.replyMenuProbe) result.replyMenu = await hooks.replyMenuProbe();
   } catch (error) {
     result.error = errorText(error);
   } finally {

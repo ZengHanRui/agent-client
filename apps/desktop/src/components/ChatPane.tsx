@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, CornerUpLeft, Quote } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { ActivityGroup } from './ActivityGroup';
 import { Composer } from './Composer';
@@ -28,14 +28,11 @@ function UserBubble({ item }: { item: MessageItem }) {
 function AssistantMessage({
   item,
   streaming,
-  turnId,
 }: {
   item: MessageItem;
   streaming: boolean;
-  turnId: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const quoteMessage = useAppStore((state) => state.quoteMessage);
   return (
     <div className="group ml-9 max-w-[720px]">
       <div className="mb-1 flex items-center gap-2">
@@ -50,26 +47,6 @@ function AssistantMessage({
         >
           {copied ? <Check size={11} /> : <Copy size={11} />}
           {copied ? '已复制' : '复制'}
-        </button>
-        <button
-          type="button"
-          data-quote-message
-          title="引用这段回复，并补充你的问题"
-          onClick={() => quoteMessage(item.text, turnId, false)}
-          className="flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
-        >
-          <Quote size={11} />
-          引用
-        </button>
-        <button
-          type="button"
-          data-followup-message
-          title="就这段回复追问（自动带引用并聚焦输入框）"
-          onClick={() => quoteMessage(item.text, turnId, true)}
-          className="flex items-center gap-1 text-2xs text-faint transition-colors hover:text-ink"
-        >
-          <CornerUpLeft size={11} />
-          追问
         </button>
       </div>
       <div className={cx(streaming && 'stream-caret')}>
@@ -105,7 +82,6 @@ function TurnView({ turn }: { turn: Turn }) {
           <AssistantMessage
             key={message.id}
             item={message}
-            turnId={turn.id}
             streaming={streaming && message.id === lastMessage?.id && message.status === 'in_progress'}
           />
         ))}

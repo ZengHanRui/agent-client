@@ -57,8 +57,6 @@ interface AppState {
   modelConfig: ModelConfigView | null;
   approval: ApprovalRequest | null;
   notice: string | null;
-  composerQuote: { text: string; sourceTurnId: string } | null;
-  composerFocusToken: number;
   selectionMode: boolean;
   selectedThreadIds: string[];
   workspacePath: string | null;
@@ -142,8 +140,6 @@ interface AppState {
   clearModelKey: (providerId?: string) => Promise<ModelConfigView>;
   respondApproval: (verdict: 'allow' | 'deny') => Promise<void>;
   togglePin: (threadId: string) => Promise<void>;
-  quoteMessage: (text: string, sourceTurnId: string, focus: boolean) => void;
-  clearQuote: () => void;
   /** 清掉顶部错误条（用户点「知道了」或下一次发送时调用） */
   clearError: () => void;
   setSelectionMode: (on: boolean) => void;
@@ -537,8 +533,6 @@ export const useAppStore = create<AppState>((set, get) => {
     modelConfig: null,
     approval: null,
     notice: null,
-    composerQuote: null,
-    composerFocusToken: 0,
     selectionMode: false,
     selectedThreadIds: [],
     workspacePath: null,
@@ -877,18 +871,6 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ notice: error instanceof Error ? error.message : String(error) });
       }
     },
-    quoteMessage(text, sourceTurnId, focus) {
-      const clean = text.trim();
-      if (!clean) return;
-      set((state) => ({
-        composerQuote: { text: clean, sourceTurnId },
-        // 追问时顺带把焦点送回输入框，少一次点击
-        composerFocusToken: focus ? state.composerFocusToken + 1 : state.composerFocusToken,
-      }));
-    },
-    clearQuote() {
-      set({ composerQuote: null });
-    },
     setSelectionMode(on) {
       set({ selectionMode: on, selectedThreadIds: [] });
     },
@@ -944,9 +926,7 @@ export const useAppStore = create<AppState>((set, get) => {
         threads: remaining,
         turns,
         activeThreadId: nextActive,
-        composerQuote: null,
-    composerFocusToken: 0,
-    selectionMode: false,
+        selectionMode: false,
         selectedThreadIds: [],
         approval: null,
       });

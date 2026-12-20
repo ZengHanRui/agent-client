@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, CornerUpLeft, FileText, Folder, ImagePlus, Paperclip, Plus, Square, X } from 'lucide-react';
+import { ArrowUp, FileText, Folder, ImagePlus, Paperclip, Plus, Square, X } from 'lucide-react';
 import { bridge } from '../lib/bridge';
 import { useAppStore } from '../store/useAppStore';
 import { EffortMenu, ModelMenu, OptionMenu, PermissionMenu } from './ComposerMenus';
@@ -90,9 +90,6 @@ export function Composer() {
   const pickWorkspace = useAppStore((state) => state.pickWorkspace);
 
   const usage = useAppStore((state) => (activeThreadId ? state.usage[activeThreadId] : undefined));
-  const quote = useAppStore((state) => state.composerQuote);
-  const clearQuote = useAppStore((state) => state.clearQuote);
-  const focusToken = useAppStore((state) => state.composerFocusToken);
   const contextWindow = modelConfig?.contextWindow ?? 128000;
   const estimatedTokens = estimateTokens(
     turns
@@ -110,11 +107,6 @@ export function Composer() {
   const contextPct = Math.min(100, Math.round((usedTokens / contextWindow) * 100));
   const running = turns[turns.length - 1]?.status === 'running';
   const workspaceName = workspacePath ? workspacePath.split(/[\\/]/).filter(Boolean).pop() : null;
-
-  useEffect(() => {
-    if (focusToken === 0) return;
-    textareaRef.current?.focus();
-  }, [focusToken]);
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -269,15 +261,6 @@ export function Composer() {
     if (!question && !attachments.length && !fileRefs.length) return;
 
     const parts: string[] = [];
-    // 引用以 Markdown 引用块拼在提问前：任何 provider 都能理解，不需要额外协议字段
-    if (quote) {
-      parts.push(
-        quote.text
-          .split('\n')
-          .map((line) => `> ${line}`)
-          .join('\n'),
-      );
-    }
     for (const ref of fileRefs) {
       parts.push(
         `以下是工作区文件 ${ref.path} 的内容，请作为上下文参考：\n\`\`\`\n${ref.text}${
@@ -291,7 +274,6 @@ export function Composer() {
     setAttachments([]);
     setFileRefs([]);
     setPalette(null);
-    clearQuote();
   };
 
   const canSend = Boolean(value.trim()) || attachments.length > 0 || fileRefs.length > 0;
@@ -402,27 +384,6 @@ export function Composer() {
                   ))}
                 </div>
               )}
-            </div>
-          )}
-
-          {quote && (
-            <div
-              className="mx-2.5 mt-2.5 flex items-start gap-2 rounded-[8px] border border-line bg-canvas px-2 py-1.5"
-              data-quote-chip
-            >
-              <CornerUpLeft size={11} className="mt-[3px] shrink-0 text-faint" />
-              <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-2xs leading-4 text-muted line-clamp-3">
-                {quote.text}
-              </p>
-              <button
-                type="button"
-                data-quote-clear
-                onClick={clearQuote}
-                aria-label="取消引用"
-                className="shrink-0 text-faint transition-colors hover:text-ink"
-              >
-                <X size={11} />
-              </button>
             </div>
           )}
 

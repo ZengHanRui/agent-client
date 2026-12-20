@@ -939,75 +939,19 @@ export async function runSmoke(ctx) {
                 sideError,
               };
             },
-            // 引用 / 追问：从已有回复带上下文提问
-            quoteProbe: async () => {
-              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-              const before = await win.webContents.executeJavaScript(
-                "document.querySelectorAll('[data-turn-id]').length",
-              );
-
-              const quoted = await win.webContents.executeJavaScript(`(async () => {
-                const btn = document.querySelector('[data-quote-message]');
-                if (!btn) return { clicked: false };
-                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-                await new Promise((r) => setTimeout(r, 300));
-                const chip = document.querySelector('[data-quote-chip]');
-                return { clicked: true, chipText: chip ? chip.textContent.trim().slice(0, 60) : null };
-              })()`);
-
-              const followup = await win.webContents.executeJavaScript(`(async () => {
-                const btn = document.querySelector('[data-followup-message]');
-                if (!btn) return { clicked: false };
-                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-                await new Promise((r) => setTimeout(r, 300));
+            // 回复下方精简：只保留「复制」，不再有「引用 / 追问」按钮
+            replyMenuProbe: async () => {
+              return win.webContents.executeJavaScript(`(() => {
+                const buttons = [...document.querySelectorAll('[data-turn-id] button')];
+                const labels = buttons.map((b) => b.textContent.trim());
                 return {
-                  clicked: true,
-                  hasChip: Boolean(document.querySelector('[data-quote-chip]')),
-                  focused: document.activeElement?.tagName ?? null,
+                  hasQuote: Boolean(document.querySelector('[data-quote-message]')),
+                  hasFollowup: Boolean(document.querySelector('[data-followup-message]')),
+                  copyCount: labels.filter((t) => t === '复制' || t === '已复制').length,
+                  quoteLabel: labels.filter((t) => t === '引用').length,
+                  followupLabel: labels.filter((t) => t === '追问').length,
                 };
               })()`);
-
-              const sent = await win.webContents.executeJavaScript(`(async () => {
-                const area = document.querySelector('textarea');
-                if (!area) return false;
-                const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(area), 'value')?.set;
-                if (setter) setter.call(area, '再解释一下这一段');
-                area.dispatchEvent(new Event('input', { bubbles: true }));
-                await new Promise((r) => setTimeout(r, 150));
-                area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
-                return true;
-              })()`);
-
-              await wait(1200);
-              const deadline = Date.now() + 20000;
-              for (;;) {
-                const running = await win.webContents.executeJavaScript(
-                  "[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '停止')",
-                );
-                if (!running || Date.now() > deadline) break;
-                await wait(300);
-              }
-              await wait(400);
-
-              const after = await win.webContents.executeJavaScript(`(() => {
-                const turns = [...document.querySelectorAll('[data-turn-id]')];
-                const last = turns[turns.length - 1];
-                return {
-                  count: turns.length,
-                  lastPrompt: last ? last.innerText.replace(/\\s+/g, ' ').slice(0, 90) : null,
-                  chipGone: !document.querySelector('[data-quote-chip]'),
-                };
-              })()`);
-
-              return {
-                ...quoted,
-                followup,
-                sent,
-                turnsBefore: before,
-                turnsAfter: after.count,
-                lastPrompt: after.lastPrompt,
-                chipCleared: after.chipGone,
-              };
             },
             // 失败路径：mock 返回 401（鉴权错误，不可重试）→ 界面必须给出可读错误与重试按钮。
             // 不能再用 RETRY_ALWAYS（500）：重试已改为无上限，那一轮永远不会结束，探针会挂死。
