@@ -99,6 +99,8 @@ export function addServer(input) {
   };
   servers.push(server);
   persist();
+  // 默认启动：新添加的服务器立即拉起，不等用户点「连接」
+  if (server.enabled) void connect(server.id).catch(() => {});
   return server;
 }
 
@@ -116,6 +118,9 @@ export function setEnabled(id, enabled) {
   if (!server.enabled) {
     clients.get(id)?.close();
     clients.delete(id);
+  } else {
+    // 默认启动：重新启用即拉起，不等下一轮对话或手动点「连接」
+    void connect(id).catch(() => {});
   }
   persist();
 }
@@ -152,6 +157,24 @@ export async function connect(id) {
   const client = clientFor(server);
   await client.ensureStarted();
   return client.snapshot();
+}
+
+/**
+ * 默认启动：应用启动时把所有已启用的服务器并行拉起。
+ * 单个失败不影响其它，返回值用于日志。
+ */
+export async function startAll() {
+  const targets = servers.filter((server) => server.enabled);
+  const settled = await Promise.allSettled(targets.map((server) => connect(server.id)));
+  return settled.map((result, index) => ({
+    id: targets[index].id,
+    name: targets[index].name,
+    ok: result.status === 'fulfilled',
+    error:
+      result.status === 'rejected'
+        ? String(result.reason instanceof Error ? result.reason.message : result.reason)
+        : null,
+  }));
 }
 
 /** 汇总所有启用服务器的工具，转成 OpenAI function calling 形状。 */

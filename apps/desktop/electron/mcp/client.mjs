@@ -4,7 +4,8 @@
  * 只实现客户端需要的最小集：initialize → tools/list → tools/call。
  * 不做 resources/prompts（当前 Agent 循环用不到，先不加复杂度）。
  *
- * 生命周期：懒启动（第一次用到才拉起子进程），空闲 5 分钟自动退出，进程异常退出会标记为 error。
+ * 生命周期：随应用启动自动拉起（manager.startAll），常驻到客户端退出（closeAll）；
+ * 进程异常退出会标记为 error，下次调用再自动拉起。
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -12,7 +13,6 @@ import { createRequire } from 'node:module';
 const APP_VERSION = String(createRequire(import.meta.url)('../../package.json').version ?? '0.0.0');
 
 const PROTOCOL_VERSION = '2024-11-05';
-const IDLE_MS = 5 * 60 * 1000;
 const CALL_TIMEOUT_MS = 60000;
 
 export class McpClient {
@@ -25,7 +25,6 @@ export class McpClient {
     this.status = 'idle';
     this.error = null;
     this.tools = [];
-    this.idleTimer = null;
   }
 
   async ensureStarted() {
@@ -77,7 +76,6 @@ export class McpClient {
       const listed = await this.request('tools/list', {});
       this.tools = Array.isArray(listed?.tools) ? listed.tools : [];
       this.status = 'ready';
-      this.resetIdle();
     } catch (error) {
       this.fail(String(error instanceof Error ? error.message : error));
       throw error;
@@ -144,7 +142,6 @@ export class McpClient {
 
   async callTool(name, input) {
     await this.ensureStarted();
-    this.resetIdle();
     const result = await this.request('tools/call', { name, arguments: input ?? {} });
     const parts = Array.isArray(result?.content) ? result.content : [];
     const text = parts
@@ -158,12 +155,6 @@ export class McpClient {
     return { ok: !result?.isError, output: text || '（无输出）' };
   }
 
-  resetIdle() {
-    clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => this.close(), IDLE_MS);
-    this.idleTimer.unref?.();
-  }
-
   fail(reason) {
     this.status = 'error';
     this.error = reason;
@@ -175,7 +166,6 @@ export class McpClient {
   }
 
   close() {
-    clearTimeout(this.idleTimer);
     try {
       this.child?.kill();
     } catch {

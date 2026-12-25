@@ -19,6 +19,7 @@ import {
   initMcp,
   listServers,
   setEnabled,
+  startAll,
 } from '../electron/mcp/manager.mjs';
 
 const DESKTOP = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,6 +63,19 @@ try {
     '重复初始化不重复写入内置服务器',
     configAfter.servers.filter((s) => s.id === 'builtin-time').length === 1,
     `count=${configAfter.servers.filter((s) => s.id === 'builtin-time').length}`,
+  );
+
+  // ── 1b) 默认启动：startAll 并行拉起所有已启用服务器 ─────────────────────
+  const started = await startAll();
+  check(
+    'startAll 拉起全部内置服务器',
+    started.length === 3 && started.every((item) => item.ok),
+    JSON.stringify(started),
+  );
+  check(
+    'startAll 后运行态均为 ready',
+    listServers().filter((s) => s.builtin).every((s) => s.runtime?.status === 'ready'),
+    JSON.stringify(listServers().map((s) => [s.id, s.runtime?.status])),
   );
 
   // ── 2) collectToolDefs 自动拉起并暴露工具（模型可自动调用） ───────────────

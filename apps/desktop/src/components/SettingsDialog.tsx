@@ -457,9 +457,11 @@ export function SettingsDialog() {
                             ? `${runtime?.tools.length ?? 0} 个工具`
                             : status === 'error'
                               ? '连接失败'
-                              : server.enabled
-                                ? '未连接'
-                                : '已停用'}
+                              : status === 'starting'
+                                ? '启动中…'
+                                : server.enabled
+                                  ? '未连接'
+                                  : '已停用'}
                         </span>
                         <button
                           type="button"
@@ -532,7 +534,7 @@ export function SettingsDialog() {
                           setMcpName('');
                           setMcpCommand('');
                           setMcpArgs('');
-                          setMcpNotice('已添加，点「连接」验证');
+                          setMcpNotice('已添加，自动启动中…');
                         } else {
                           setMcpNotice(result.error ?? '添加失败');
                         }
@@ -546,7 +548,7 @@ export function SettingsDialog() {
 
                   <p className="mt-2 border-t border-line pt-2 text-2xs leading-4 text-faint">
                     仅支持 stdio 传输；工具以 <code className="font-mono">mcp__&lt;服务器&gt;__&lt;工具&gt;</code>
-                    暴露，模型可直接调用。进程空闲 5 分钟自动退出。
+                    暴露，模型可直接调用。已启用的服务器随客户端启动自动连接，退出客户端时一并关闭。
                   </p>
                 </div>
               </div>

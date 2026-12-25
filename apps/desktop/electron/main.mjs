@@ -78,6 +78,7 @@ import {
   probe as probeMcp,
   removeServer as removeMcpServer,
   setEnabled as setMcpEnabled,
+  startAll as startAllMcp,
 } from './mcp/manager.mjs';
 import {
   connectPlugin,
@@ -1045,6 +1046,20 @@ app.whenReady().then(() => {
     ],
     userDataDir: app.getPath('userData'),
   });
+  // 所有 MCP 默认启动：内置 + 用户添加的已启用服务器随应用启动并行拉起（不阻塞首屏）；
+  // 声明了 MCP 入口的已启用插件也自动接入并连接。
+  void startAllMcp()
+    .then((results) => {
+      for (const item of results) {
+        if (!item.ok) process.stderr.write(`[mcp] ${item.name} 启动失败：${String(item.error).slice(0, 200)}\n`);
+      }
+    })
+    .catch((error) => process.stderr.write(`[mcp] 自动启动异常：${errorText(error)}\n`));
+  for (const plugin of listPlugins()) {
+    if (plugin.enabled && plugin.mcp) {
+      void connectPlugin(plugin.id).catch(() => {});
+    }
+  }
   // 浏览器多开：恢复上次的窗口列表（每个窗口的 partition 与指纹都持久化）
   initBrowserSessions({ userDataDir: app.getPath('userData') });
 
